@@ -31,7 +31,7 @@ class BlueMarketingApp extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => MaterialApp(
-    title: 'BlueMarketing Employee',
+    title: 'Smart Developer ERP',
     debugShowCheckedModeBanner: false,
     theme: ThemeData(
       useMaterial3: true,
@@ -91,7 +91,7 @@ class _LoginPreviewState extends State<LoginPreview> {
                   child: Icon(Icons.apartment_rounded, size: 40, color: Color(0xFF173B70)),
                 )),
                 const SizedBox(height: 24),
-                const Text('BlueMarketing', textAlign: TextAlign.center,
+                const Text('Smart Developer ERP', textAlign: TextAlign.center,
                   style: TextStyle(fontSize: 29, fontWeight: FontWeight.w800, color: Color(0xFF173B70))),
                 const Text('Employee Workspace', textAlign: TextAlign.center,
                   style: TextStyle(fontSize: 16, color: Colors.blueGrey)),
@@ -188,7 +188,7 @@ class _WorkspacePreviewState extends State<WorkspacePreview> {
               borderRadius: BorderRadius.circular(18),
             ),
             child: const Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Text('Welcome to BlueMarketing', style: TextStyle(fontSize: 20, color: Colors.white,
+              Text('Welcome to Smart Developer ERP', style: TextStyle(fontSize: 20, color: Colors.white,
                   fontWeight: FontWeight.w700)),
               SizedBox(height: 6),
               Text('Your employee workspace', style: TextStyle(color: Colors.white70)),

@@ -9,7 +9,7 @@ void main() {
     ));
     await tester.pump();
 
-    expect(find.text('BlueMarketing'), findsOneWidget);
+    expect(find.text('Smart Developer ERP'), findsOneWidget);
     expect(find.text('Employee Workspace'), findsOneWidget);
     expect(find.byType(TextFormField), findsNWidgets(2));
     expect(find.text('Secure sign in'), findsOneWidget);

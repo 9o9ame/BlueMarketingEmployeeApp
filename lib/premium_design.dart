@@ -2,6 +2,11 @@ import 'package:flutter/material.dart';
 import 'live_employee_app.dart';
 import 'task_notifications_screen.dart';
 import 'api_diagnostics_screen.dart';
+import 'employee_feedback.dart';
+import 'employee_tasks.dart';
+import 'employee_attendance.dart';
+import 'employee_inbox_sync.dart';
+import 'crm_screens.dart';
 
 class BmColors {
   static const navy = Color(0xFF122D58);
@@ -18,34 +23,50 @@ class BmLogo extends StatelessWidget {
   final double size;
   @override
   Widget build(BuildContext context) => Container(
-    height: size, width: size,
+    height: size,
+    width: size,
     decoration: BoxDecoration(
       borderRadius: BorderRadius.circular(14),
-      gradient: const LinearGradient(colors: [BmColors.cyan, BmColors.blue, BmColors.purple]),
-      boxShadow: [BoxShadow(color: BmColors.blue.withValues(alpha: .25),
-        blurRadius: 17, offset: const Offset(0, 8))],
+      gradient: const LinearGradient(
+        colors: [BmColors.cyan, BmColors.blue, BmColors.purple],
+      ),
+      boxShadow: [
+        BoxShadow(
+          color: BmColors.blue.withValues(alpha: .25),
+          blurRadius: 17,
+          offset: const Offset(0, 8),
+        ),
+      ],
     ),
     child: Icon(Icons.apartment_rounded, color: Colors.white, size: size * .55),
   );
 }
 
 class BmSoftCard extends StatelessWidget {
-  const BmSoftCard({super.key, required this.child, this.padding = const EdgeInsets.all(16)});
+  const BmSoftCard({
+    super.key,
+    required this.child,
+    this.padding = const EdgeInsets.all(16),
+  });
   final Widget child;
   final EdgeInsetsGeometry padding;
   @override
   Widget build(BuildContext context) => Container(
     decoration: BoxDecoration(
-      borderRadius: BorderRadius.circular(21),
-      boxShadow: [BoxShadow(
-        color: BmColors.navy.withValues(alpha: .07),
-        blurRadius: 22, offset: const Offset(0, 9))],
+      borderRadius: BorderRadius.circular(14),
+      boxShadow: [
+        BoxShadow(
+          color: BmColors.navy.withValues(alpha: .07),
+          blurRadius: 8,
+          offset: const Offset(0, 3),
+        ),
+      ],
     ),
     child: Material(
       color: Colors.white,
       clipBehavior: Clip.antiAlias,
       shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(21),
+        borderRadius: BorderRadius.circular(14),
         side: const BorderSide(color: Color(0xFFE4EBF9)),
       ),
       child: Padding(padding: padding, child: child),
@@ -54,8 +75,12 @@ class BmSoftCard extends StatelessWidget {
 }
 
 class BmPrimaryButton extends StatelessWidget {
-  const BmPrimaryButton({super.key, required this.label, required this.onPressed,
-    this.icon = Icons.arrow_forward_rounded});
+  const BmPrimaryButton({
+    super.key,
+    required this.label,
+    required this.onPressed,
+    this.icon = Icons.arrow_forward_rounded,
+  });
   final String label;
   final VoidCallback? onPressed;
   final IconData icon;
@@ -66,27 +91,51 @@ class BmPrimaryButton extends StatelessWidget {
       decoration: BoxDecoration(
         borderRadius: BorderRadius.circular(16),
         gradient: const LinearGradient(colors: [BmColors.cyan, BmColors.blue]),
-        boxShadow: [BoxShadow(color: BmColors.blue.withValues(alpha: .25),
-          blurRadius: 16, offset: const Offset(0, 8))]),
-      child: Material(color: Colors.transparent, child: InkWell(
-        onTap: onPressed, borderRadius: BorderRadius.circular(16),
-        child: SizedBox(height: 52, child: Row(
-          mainAxisAlignment: MainAxisAlignment.center, children: [
-            Text(label, style: const TextStyle(color: Colors.white,
-              fontWeight: FontWeight.bold, fontSize: 15)),
-            const SizedBox(width: 9),
-            Icon(icon, color: Colors.white),
-          ],
-        )),
-      )),
+        boxShadow: [
+          BoxShadow(
+            color: BmColors.blue.withValues(alpha: .25),
+            blurRadius: 16,
+            offset: const Offset(0, 8),
+          ),
+        ],
+      ),
+      child: Material(
+        color: Colors.transparent,
+        child: InkWell(
+          onTap: onPressed,
+          borderRadius: BorderRadius.circular(16),
+          child: SizedBox(
+            height: 52,
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                Text(
+                  label,
+                  style: const TextStyle(
+                    color: Colors.white,
+                    fontWeight: FontWeight.bold,
+                    fontSize: 15,
+                  ),
+                ),
+                const SizedBox(width: 9),
+                Icon(icon, color: Colors.white),
+              ],
+            ),
+          ),
+        ),
+      ),
     ),
   );
 }
 
-
 class BmModuleHero extends StatelessWidget {
-  const BmModuleHero({super.key, required this.title, required this.subtitle,
-    required this.icon, this.accent = BmColors.blue});
+  const BmModuleHero({
+    super.key,
+    required this.title,
+    required this.subtitle,
+    required this.icon,
+    this.accent = BmColors.blue,
+  });
   final String title;
   final String subtitle;
   final IconData icon;
@@ -97,31 +146,62 @@ class BmModuleHero extends StatelessWidget {
     margin: const EdgeInsets.fromLTRB(14, 8, 14, 15),
     padding: const EdgeInsets.all(21),
     decoration: BoxDecoration(
-      gradient: LinearGradient(colors: [
-        BmColors.navy, Color.lerp(BmColors.blue, accent, .55)!]),
+      gradient: LinearGradient(
+        colors: [BmColors.navy, Color.lerp(BmColors.blue, accent, .55)!],
+      ),
       borderRadius: BorderRadius.circular(25),
-      boxShadow: [BoxShadow(color: accent.withValues(alpha: .22),
-        offset: const Offset(0, 10), blurRadius: 22)]),
-    child: Row(children: [
-      Container(width: 57, height: 57, decoration: BoxDecoration(
-        color: Colors.white.withValues(alpha: .14),
-        borderRadius: BorderRadius.circular(18)),
-        child: Icon(icon, size: 31, color: Colors.white)),
-      const SizedBox(width: 14),
-      Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(title, style: const TextStyle(
-            color: Colors.white, fontWeight: FontWeight.w900, fontSize: 19)),
-          const SizedBox(height: 5),
-          Text(subtitle, maxLines: 3,
-            style: const TextStyle(color: Colors.white70, fontSize: 12)),
-        ])),
-    ]),
+      boxShadow: [
+        BoxShadow(
+          color: accent.withValues(alpha: .22),
+          offset: const Offset(0, 10),
+          blurRadius: 22,
+        ),
+      ],
+    ),
+    child: Row(
+      children: [
+        Container(
+          width: 57,
+          height: 57,
+          decoration: BoxDecoration(
+            color: Colors.white.withValues(alpha: .14),
+            borderRadius: BorderRadius.circular(18),
+          ),
+          child: Icon(icon, size: 31, color: Colors.white),
+        ),
+        const SizedBox(width: 14),
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                title,
+                style: const TextStyle(
+                  color: Colors.white,
+                  fontWeight: FontWeight.w900,
+                  fontSize: 19,
+                ),
+              ),
+              const SizedBox(height: 5),
+              Text(
+                subtitle,
+                maxLines: 3,
+                style: const TextStyle(color: Colors.white70, fontSize: 12),
+              ),
+            ],
+          ),
+        ),
+      ],
+    ),
   );
 }
 
 class BmStatusChip extends StatelessWidget {
-  const BmStatusChip({super.key, required this.label, this.color = BmColors.blue});
+  const BmStatusChip({
+    super.key,
+    required this.label,
+    this.color = BmColors.blue,
+  });
   final String label;
   final Color color;
 
@@ -130,32 +210,57 @@ class BmStatusChip extends StatelessWidget {
     padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 5),
     decoration: BoxDecoration(
       color: color.withValues(alpha: .12),
-      borderRadius: BorderRadius.circular(20)),
-    child: Text(label, style: TextStyle(fontSize: 11,
-      fontWeight: FontWeight.w800, color: color)),
-  );
-}
-
-class BmSlideRoute<T> extends PageRouteBuilder<T> {
-  BmSlideRoute({required Widget page}) : super(
-    transitionDuration: const Duration(milliseconds: 330),
-    reverseTransitionDuration: const Duration(milliseconds: 240),
-    pageBuilder: (_, _, _) => page,
-    transitionsBuilder: (_, animation, _, child) => FadeTransition(
-      opacity: CurvedAnimation(parent: animation, curve: Curves.easeOutCubic),
-      child: SlideTransition(
-        position: Tween<Offset>(begin: const Offset(.08, .015), end: Offset.zero)
-          .animate(CurvedAnimation(parent: animation, curve: Curves.easeOutCubic)),
-        child: child),
+      borderRadius: BorderRadius.circular(20),
+    ),
+    child: Text(
+      label,
+      style: TextStyle(fontSize: 11, fontWeight: FontWeight.w800, color: color),
     ),
   );
 }
 
+class BmSlideRoute<T> extends PageRouteBuilder<T> {
+  BmSlideRoute({required Widget page})
+    : super(
+        transitionDuration: const Duration(milliseconds: 330),
+        reverseTransitionDuration: const Duration(milliseconds: 240),
+        pageBuilder: (_, _, _) => page,
+        transitionsBuilder: (_, animation, _, child) => FadeTransition(
+          opacity: CurvedAnimation(
+            parent: animation,
+            curve: Curves.easeOutCubic,
+          ),
+          child: SlideTransition(
+            position:
+                Tween<Offset>(
+                  begin: const Offset(.08, .015),
+                  end: Offset.zero,
+                ).animate(
+                  CurvedAnimation(
+                    parent: animation,
+                    curve: Curves.easeOutCubic,
+                  ),
+                ),
+            child: child,
+          ),
+        ),
+      );
+}
+
 class BmDashboard extends StatefulWidget {
-  const BmDashboard({super.key, required this.api, required this.profile,
-    required this.projectId, required this.modules, required this.onModule,
-    required this.onAttendance, required this.onProject, required this.onLogout,
-    required this.biometricsEnabled, required this.onBiometricsChanged});
+  const BmDashboard({
+    super.key,
+    required this.api,
+    required this.profile,
+    required this.projectId,
+    required this.modules,
+    required this.onModule,
+    required this.onAttendance,
+    required this.onProject,
+    required this.onLogout,
+    required this.biometricsEnabled,
+    required this.onBiometricsChanged,
+  });
   final ApiClient api;
   final Map<String, dynamic> profile;
   final int? projectId;
@@ -171,394 +276,847 @@ class BmDashboard extends StatefulWidget {
   State<BmDashboard> createState() => _BmDashboardState();
 }
 
-class _BmDashboardState extends State<BmDashboard> {
+class _BmDashboardState extends State<BmDashboard> with WidgetsBindingObserver {
   final shell = GlobalKey<ScaffoldState>();
-  Future<Map<String, dynamic>>? summary;
-  Future<Map<String, dynamic>>? today;
+  Future<Map<String, dynamic>>? summary, today, upcoming, leads;
+  late final inbox = EmployeeInboxSync(widget.api);
+  late final push = EmployeePushBridge(
+    widget.api,
+    onWake: () {
+      inbox.refresh(changed: true);
+      if (mounted) EmployeeFeedback.toast(context, 'New ERP notification');
+    },
+    onTap: _pushTap,
+  );
+  int tab = 0;
+  bool resumed = true, pushNavigating = false, loggingOut = false;
+  String? pendingNotification;
+  int? pendingProject;
+  Set<String> get permissions =>
+      listOf(widget.profile['permissions']).map((e) => e.toString()).toSet();
+  bool get isSuperadmin => listOf(
+    widget.profile['role_names'],
+  ).any((r) => ['superadmin', 'super-admin'].contains('$r'));
+  bool get canTasks =>
+      permissions.contains('read employee task') || isSuperadmin;
+  bool get canLeads => widget.modules.any((m) => m.route == 'crm/leads');
+  Set<String> get crmPermissions => isSuperadmin
+      ? {...permissions, 'create lead', 'update lead', 'create calllog'}
+      : permissions;
   @override
-  void initState() { super.initState(); reload(); }
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    reload();
+    inbox.addListener(_updateInbox);
+    inbox.start(widget.projectId);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) {
+        push.start();
+        _maybeOpenPush();
+      }
+    });
+  }
+
+  void _updateInbox() {
+    if (mounted) setState(() {});
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.paused ||
+        state == AppLifecycleState.hidden) {
+      resumed = false;
+      inbox.stop();
+      push.pause();
+      if (mounted) setState(() {});
+    } else if (state == AppLifecycleState.resumed)
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        resumed = true;
+        inbox.start(widget.projectId);
+        push.start();
+        if (tab == 0) reload();
+        _maybeOpenPush();
+      });
+  }
+
   @override
   void didUpdateWidget(covariant BmDashboard old) {
     super.didUpdateWidget(old);
-    if (old.projectId != widget.projectId) {
+    if (old.projectId != widget.projectId || old.profile != widget.profile) {
+      tab = 0;
       reload();
+      inbox.start(widget.projectId);
+      _maybeOpenPush();
     }
   }
-  void reload() {
-    if (widget.projectId == null) {
-      return;
-    }
-    summary = widget.api.call('GET', 'dashboard',
-      query: {'project_id': widget.projectId.toString()});
-    today = widget.api.call('GET', 'attendance/staff/today',
-      query: {'project_id': widget.projectId.toString()});
-    if (mounted) {
-      setState(() {});
-    }
-  }
-  ModuleLink? module(String route) {
-    for (final item in widget.modules) {
-      if (item.route == route) {
-        return item;
-      }
-    }
-    return null;
-  }
-  void open(ModuleLink? target) {
-    if (target != null) {
-      widget.onModule(target);
-    }
-  }
-  void settings() => Navigator.of(context).push(BmSlideRoute<void>(
-    page: BmSettings(enabled: widget.biometricsEnabled,
-      onChanged: widget.onBiometricsChanged)));
 
   @override
-  Widget build(BuildContext context) {
-    final user = objectOf(widget.profile['user']);
-    final name = user['name']?.toString() ?? 'Employee';
-    final roles = listOf(widget.profile['role_names']).join(' · ');
-    final projects = listOf(widget.profile['projects']).map(objectOf)
-      .where((p) => numberOf(p['id']) != null).toList();
-    final current = projects.where((p) => numberOf(p['id']) == widget.projectId).toList();
-    final projectName = current.isEmpty
-        ? 'Select project' : current.first['name']?.toString() ?? 'Project';
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    inbox.removeListener(_updateInbox);
+    inbox.dispose();
+    push.dispose();
+    super.dispose();
+  }
 
-    return Scaffold(
-      key: shell, backgroundColor: BmColors.background,
-      drawer: Drawer(
-        backgroundColor: Colors.white, width: 294,
-        shape: const RoundedRectangleBorder(
-          borderRadius: BorderRadius.horizontal(right: Radius.circular(26))),
-        child: SafeArea(child: Column(children: [
-          Container(width: double.infinity, padding: const EdgeInsets.all(24),
-            decoration: const BoxDecoration(
-              gradient: LinearGradient(colors: [BmColors.navy, BmColors.blue]),
-              borderRadius: BorderRadius.only(bottomRight: Radius.circular(26))),
-            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Row(children: [
-                const BmLogo(size: 44),
-                const Spacer(),
-                IconButton(icon: const Icon(Icons.close, color: Colors.white),
-                  tooltip: 'Close menu', onPressed: () => Navigator.pop(context)),
-              ]),
-              const SizedBox(height: 18),
-              Text(name, maxLines: 1, overflow: TextOverflow.ellipsis,
-                style: const TextStyle(color: Colors.white, fontSize: 21,
-                  fontWeight: FontWeight.w800)),
-              Text(roles, maxLines: 1, overflow: TextOverflow.ellipsis,
-                style: const TextStyle(color: Colors.white70)),
-            ]),
-          ),
-          Expanded(child: ListView(padding: const EdgeInsets.all(10), children: [
-            _drawerItem(Icons.dashboard_rounded, 'Dashboard', () => Navigator.pop(context),
-              selected: true),
-            _drawerItem(Icons.access_time_rounded, 'Attendance', () {
-              Navigator.pop(context); widget.onAttendance();
-            }),
-            _drawerItem(Icons.notifications_none_rounded, 'Notifications', () {
-              Navigator.pop(context);
-              Navigator.of(context).push(
-                BmSlideRoute<void>(page: const TaskNotificationsScreen()));
-            }),
-            for (final item in widget.modules)
-              _drawerItem(item.icon, item.title, () {
-                Navigator.pop(context); widget.onModule(item);
-              }),
-            const Divider(height: 28),
-            _drawerItem(Icons.fact_check_outlined, 'API Diagnostics', () {
-              Navigator.pop(context);
-              Navigator.of(context).push(BmSlideRoute<void>(page:
-                ApiDiagnosticsScreen(
-                  api: widget.api, projectId: widget.projectId)));
-            }),
-            _drawerItem(Icons.settings_rounded, 'Settings', () {
-              Navigator.pop(context); settings();
-            }),
-            _drawerItem(Icons.logout_rounded, 'Logout', () {
-              Navigator.pop(context); widget.onLogout();
-            }, danger: true),
-          ])),
-          const Padding(padding: EdgeInsets.all(14),
-            child: Text('BlueMarketing · Employee Workspace',
-              style: TextStyle(fontSize: 11, color: BmColors.muted))),
-        ])),
+  void _pushTap(String id, int project) {
+    pendingNotification = id;
+    pendingProject = project;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _maybeOpenPush();
+    });
+  }
+
+  Future<void> _maybeOpenPush() async {
+    if (!mounted || !resumed || pushNavigating || widget.projectId == null)
+      return;
+    final pending = EmployeePushBridge.pendingTap;
+    if (pendingNotification == null &&
+        pending != null &&
+        pending.token == widget.api.token) {
+      pendingNotification = pending.id;
+      pendingProject = pending.project;
+    }
+    if (pendingNotification == null) return;
+    EmployeePushBridge.pendingTap = null;
+    final project = pendingProject, id = pendingNotification!;
+    pendingNotification = null;
+    pendingProject = null;
+    if (project != widget.projectId) {
+      EmployeeFeedback.toast(
+        context,
+        'Switch to the notification’s project to view its inbox.',
+      );
+      return;
+    }
+    pushNavigating = true;
+    try {
+      await openEmployeeNotification(
+        context,
+        api: widget.api,
+        projectId: widget.projectId!,
+        notificationId: id,
+        permissions: crmPermissions,
+        onChanged: () => inbox.refresh(changed: true),
+      );
+    } catch (e) {
+      if (mounted) await EmployeeFeedback.failure(context, e);
+    } finally {
+      pushNavigating = false;
+    }
+  }
+
+  void reload() {
+    if (widget.projectId == null) {
+      summary = null;
+      today = null;
+      upcoming = null;
+      leads = null;
+      return;
+    }
+    final q = {'project_id': '${widget.projectId}'};
+    summary = widget.api.call('GET', 'dashboard', query: q);
+    today = widget.api.call('GET', 'attendance/staff/today', query: q);
+    upcoming = canTasks
+        ? widget.api.call(
+            'GET',
+            'tasks',
+            query: {...q, 'status': 'due_today', 'per_page': '3'},
+          )
+        : null;
+    leads = canLeads
+        ? widget.api.call(
+            'GET',
+            'crm/leads',
+            query: {...q, 'follow_up_scope': 'due_today', 'per_page': '3'},
+          )
+        : null;
+    for (final future in [
+      summary,
+      today,
+      upcoming,
+      leads,
+    ].whereType<Future<Map<String, dynamic>>>()) {
+      future.then<void>((_) {}, onError: (Object _, StackTrace __) {});
+    }
+    if (mounted) setState(() {});
+  }
+
+  void settings() => Navigator.push(
+    context,
+    BmSlideRoute<void>(
+      page: BmSettings(
+        enabled: widget.biometricsEnabled,
+        onChanged: widget.onBiometricsChanged,
       ),
-      bottomNavigationBar: SafeArea(top: false, child: Container(
-        padding: const EdgeInsets.fromLTRB(10, 7, 10, 9),
-        color: Colors.white, child: Row(
-          mainAxisAlignment: MainAxisAlignment.spaceEvenly, children: [
-            _bottom(Icons.space_dashboard_rounded, 'Home', () {}, active: true),
-            _bottom(Icons.people_alt_rounded, 'CRM',
-              () => open(module('crm/leads'))),
-            _bottom(Icons.event_available_rounded, 'Attendance', widget.onAttendance),
-            _bottom(Icons.menu_rounded, 'Menu',
-              () => shell.currentState?.openDrawer()),
-          ],
+    ),
+  );
+  Future<void> logout() async {
+    if (loggingOut ||
+        !await EmployeeFeedback.confirm(
+          context,
+          'Sign out of Smart Developer ERP?',
+        ) ||
+        !mounted)
+      return;
+    setState(() => loggingOut = true);
+    inbox.stop();
+    await push.unregister();
+    if (mounted) widget.onLogout();
+  }
+
+  Future<void> notifications() async {
+    if (widget.projectId == null) {
+      await EmployeeFeedback.failure(context, 'Select a project first.');
+      return;
+    }
+    await Navigator.push(
+      context,
+      BmSlideRoute<void>(
+        page: TaskNotificationsScreen(
+          api: widget.api,
+          projectId: widget.projectId!,
+          permissions: crmPermissions,
+          onChanged: () => inbox.refresh(changed: true),
+          refreshSignal: inbox,
         ),
-      )),
-      body: SafeArea(bottom: false,
-        child: RefreshIndicator(
-          onRefresh: () async {
-            reload();
-            try {
-              await Future.wait([summary, today]
-                .whereType<Future<Map<String, dynamic>>>());
-            } catch (_) { /* individual API cards surface errors */ }
-          },
-          child: ListView(physics: const AlwaysScrollableScrollPhysics(),
+      ),
+    );
+    if (mounted) inbox.refresh(changed: true);
+  }
+
+  void select(int index) {
+    if (index == 4) {
+      shell.currentState?.openDrawer();
+      return;
+    }
+    if (index == 1 && !canTasks || index == 3 && !canLeads) return;
+    if (widget.projectId == null && index != 0) {
+      EmployeeFeedback.failure(context, 'Select a project first.');
+      return;
+    }
+    setState(() => tab = index);
+    if (index == 0) reload();
+    inbox.refresh();
+  }
+
+  Widget title(String text) => Text(
+    text,
+    style: const TextStyle(
+      fontWeight: FontWeight.w900,
+      fontSize: 19,
+      color: BmColors.navy,
+    ),
+  );
+  Widget stat(
+    String label,
+    dynamic count,
+    IconData icon,
+    Color color,
+    VoidCallback? action,
+  ) => Expanded(
+    child: BmSoftCard(
+      padding: EdgeInsets.zero,
+      child: InkWell(
+        onTap: action,
+        child: Padding(
+          padding: const EdgeInsets.all(12),
+          child: Row(
             children: [
               Container(
-                padding: const EdgeInsets.fromLTRB(14, 4, 14, 24),
-                decoration: const BoxDecoration(
-                  gradient: LinearGradient(
-                    colors: [BmColors.navy, BmColors.blue, BmColors.cyan],
-                    begin: Alignment.topLeft, end: Alignment.bottomRight),
-                  borderRadius: BorderRadius.vertical(bottom: Radius.circular(32))),
-                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                  Row(children: [
-                    IconButton(
-                      tooltip: 'Open menu', onPressed: () => shell.currentState?.openDrawer(),
-                      icon: const Icon(Icons.menu_rounded, color: Colors.white)),
-                    const BmLogo(size: 36),
-                    const SizedBox(width: 10),
-                    const Expanded(child: Text('BlueMarketing',
-                      style: TextStyle(color: Colors.white,
-                        fontWeight: FontWeight.w800, fontSize: 17))),
-                    IconButton(
-                      onPressed: () => Navigator.of(context).push(
-                        BmSlideRoute<void>(page: const TaskNotificationsScreen())),
-                      tooltip: 'Notifications',
-                      icon: const Icon(Icons.notifications_none_rounded,
-                        color: Colors.white),
-                    ),
-                    IconButton(onPressed: settings, tooltip: 'Settings',
-                      icon: const Icon(Icons.settings_outlined, color: Colors.white)),
-                  ]),
-                  const SizedBox(height: 15),
-                  Row(children: [
-                    CircleAvatar(radius: 26,
-                      backgroundColor: Colors.white24,
-                      child: Text(_initials(name), style: const TextStyle(
-                        color: Colors.white, fontSize: 19, fontWeight: FontWeight.w800))),
-                    const SizedBox(width: 13),
-                    Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        const Text('Welcome back', style: TextStyle(color: Colors.white70)),
-                        Text(name, maxLines: 1, overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(color: Colors.white,
-                            fontSize: 24, fontWeight: FontWeight.w800)),
-                        Text(roles, maxLines: 1, overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(color: Colors.white70, fontSize: 12)),
-                      ])),
-                  ]),
-                  const SizedBox(height: 19),
-                  Material(color: Colors.white24, borderRadius: BorderRadius.circular(14),
-                    child: PopupMenuButton<int>(
-                      enabled: projects.length > 1,
-                      tooltip: 'Switch project',
-                      onSelected: widget.onProject,
-                      itemBuilder: (_) => projects.map((p) =>
-                        PopupMenuItem<int>(value: numberOf(p['id']),
-                          child: Text("${p['name'] ?? 'Project'}"))).toList(),
-                      child: Padding(
-                        padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 12),
-                        child: Row(children: [
-                          const Icon(Icons.apartment, size: 18, color: Colors.white),
-                          const SizedBox(width: 10),
-                          Expanded(child: Text(projectName,
-                            maxLines: 1, overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(color: Colors.white,
-                              fontWeight: FontWeight.w700))),
-                          if (projects.length > 1)
-                            const Icon(Icons.expand_more, color: Colors.white),
-                        ]),
+                width: 38,
+                height: 38,
+                decoration: BoxDecoration(
+                  color: color.withValues(alpha: .13),
+                  borderRadius: BorderRadius.circular(11),
+                ),
+                child: Icon(icon, color: color),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      label,
+                      style: const TextStyle(
+                        fontSize: 11,
+                        fontWeight: FontWeight.w600,
                       ),
                     ),
-                  ),
-                ]),
-              ),
-              Padding(padding: const EdgeInsets.all(17),
-                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                  _heading('Performance snapshot'),
-                  const SizedBox(height: 12),
-                  FutureBuilder<Map<String, dynamic>>(
-                    future: summary,
-                    builder: (context, snapshot) {
-                      final crm = objectOf(objectOf(snapshot.data?['data'])['crm']);
-                      return Column(children: [
-                        Row(children: [
-                          Expanded(child: _stat('Projects', '${projects.length}',
-                            Icons.apartment_rounded, BmColors.blue)),
-                          const SizedBox(width: 11),
-                          Expanded(child: _stat('CRM leads',
-                            crm['total_leads']?.toString() ?? '—',
-                            Icons.people_alt_rounded, BmColors.cyan)),
-                        ]),
-                        const SizedBox(height: 11),
-                        Row(children: [
-                          Expanded(child: _stat('Follow-ups today',
-                            crm['today_followups']?.toString() ?? '—',
-                            Icons.event_available_rounded, BmColors.teal)),
-                          const SizedBox(width: 11),
-                          Expanded(child: _stat('Your modules',
-                            '${widget.modules.length}',
-                            Icons.widgets_rounded, BmColors.purple)),
-                        ]),
-                        if (snapshot.hasError)
-                          const Padding(padding: EdgeInsets.only(top: 8),
-                            child: Text('Statistics unavailable. Pull down to retry.',
-                              style: TextStyle(color: BmColors.muted))),
-                      ]);
-                    },
-                  ),
-                  const SizedBox(height: 23),
-                  _heading('Quick actions'),
-                  const SizedBox(height: 12),
-                  Row(children: [
-                    Expanded(child: _quick(Icons.groups_2_outlined, 'CRM', BmColors.blue,
-                      () => open(module('crm/leads')))),
-                    const SizedBox(width: 9),
-                    Expanded(child: _quick(Icons.how_to_reg_outlined, 'Check in',
-                      BmColors.teal, widget.onAttendance)),
-                    const SizedBox(width: 9),
-                    Expanded(child: _quick(Icons.inventory_2_outlined, 'Stock',
-                      BmColors.purple, () => open(module('stock/entries')))),
-                    const SizedBox(width: 9),
-                    Expanded(child: _quick(Icons.bar_chart_rounded, 'Reports',
-                      BmColors.cyan, () => open(module('reports/projects')))),
-                  ]),
-                  const SizedBox(height: 23),
-                  _heading('Today’s attendance'),
-                  const SizedBox(height: 12),
-                  FutureBuilder<Map<String, dynamic>>(
-                    future: today,
-                    builder: (context, snapshot) {
-                      final data = objectOf(snapshot.data?['data']);
-                      return BmSoftCard(child: Row(children: [
-                        Container(height: 53, width: 53,
-                          decoration: BoxDecoration(
-                            color: BmColors.teal.withValues(alpha: .12),
-                            borderRadius: BorderRadius.circular(16)),
-                          child: const Icon(Icons.verified_rounded,
-                            color: BmColors.teal, size: 30)),
-                        const SizedBox(width: 12),
-                        Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(snapshot.hasError ? 'Attendance unavailable'
-                                : data['status']?.toString() ?? 'Loading…',
-                              style: const TextStyle(fontWeight: FontWeight.w800,
-                                color: BmColors.navy, fontSize: 15)),
-                            const SizedBox(height: 5),
-                            Text(data.isEmpty ? 'View your attendance' :
-                              "In: ${data['check_in_time'] ?? '—'}  Out: ${data['check_out_time'] ?? '—'}",
-                              style: const TextStyle(color: BmColors.muted, fontSize: 11)),
-                          ])),
-                        IconButton(icon: const Icon(Icons.chevron_right_rounded),
-                          onPressed: widget.onAttendance),
-                      ]));
-                    },
-                  ),
-                  const SizedBox(height: 23),
-                  Row(children: [
-                    Expanded(child: _heading('Explore modules')),
-                    TextButton(onPressed: () => shell.currentState?.openDrawer(),
-                      child: const Text('See all')),
-                  ]),
-                  const SizedBox(height: 10),
-                  for (final item in widget.modules.take(4))
-                    Padding(padding: const EdgeInsets.only(bottom: 10),
-                      child: BmSoftCard(padding: EdgeInsets.zero,
-                        child: ListTile(
-                          leading: CircleAvatar(
-                            backgroundColor: BmColors.blue.withValues(alpha: .1),
-                            child: Icon(item.icon, color: BmColors.blue)),
-                          title: Text(item.title, style: const TextStyle(
-                            fontWeight: FontWeight.w700, color: BmColors.navy)),
-                          trailing: const Icon(Icons.chevron_right_rounded),
-                          onTap: () => open(item),
-                        )),
+                    AnimatedSwitcher(
+                      duration: const Duration(milliseconds: 220),
+                      child: Text(
+                        '${count ?? '—'}',
+                        key: ValueKey(count),
+                        style: const TextStyle(
+                          fontSize: 24,
+                          fontWeight: FontWeight.w900,
+                          color: BmColors.navy,
+                        ),
+                      ),
                     ),
-                ]),
+                  ],
+                ),
               ),
             ],
           ),
         ),
       ),
-    );
-  }
-
-  Widget _heading(String text) => Text(text, style: const TextStyle(
-    color: BmColors.navy, fontWeight: FontWeight.w800, fontSize: 19));
-
-  Widget _stat(String title, String count, IconData icon, Color color) =>
-    TweenAnimationBuilder<double>(
-      tween: Tween(begin: .94, end: 1),
-      duration: const Duration(milliseconds: 420),
-      curve: Curves.easeOutBack,
-      builder: (context, value, child) =>
-        Transform.scale(scale: value, child: child),
-      child: Container(
-        height: 111, padding: const EdgeInsets.all(15),
-        decoration: BoxDecoration(
-          gradient: LinearGradient(colors: [
-            color, Color.lerp(color, BmColors.navy, .27)!]),
-          borderRadius: BorderRadius.circular(21),
-          boxShadow: [BoxShadow(color: color.withValues(alpha: .27),
-            blurRadius: 19, offset: const Offset(0, 10))]),
-        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Row(children: [
-            Icon(icon, color: Colors.white, size: 22),
-            const Spacer(),
-            Text(count, style: const TextStyle(color: Colors.white,
-              fontSize: 26, fontWeight: FontWeight.w900)),
-          ]),
-          const Spacer(),
-          Text(title, maxLines: 2, overflow: TextOverflow.ellipsis,
-            style: const TextStyle(color: Colors.white,
-              fontSize: 12, fontWeight: FontWeight.w700)),
-        ]),
+    ),
+  );
+  Widget heading(String text, VoidCallback? action) => Row(
+    children: [
+      Expanded(child: title(text)),
+      if (action != null)
+        TextButton(onPressed: action, child: const Text('View all')),
+    ],
+  );
+  Widget projectPicker(List<Map<String, dynamic>> projects, String name) =>
+      Padding(
+        padding: const EdgeInsets.fromLTRB(14, 5, 14, 8),
+        child: Material(
+          color: const Color(0xFFDDEBFC),
+          borderRadius: BorderRadius.circular(12),
+          child: PopupMenuButton<int>(
+            tooltip: 'Switch project',
+            enabled: projects.length > 1,
+            onSelected: widget.onProject,
+            itemBuilder: (_) => [
+              for (final p in projects)
+                PopupMenuItem<int>(
+                  value: numberOf(p['id']),
+                  child: Text('${p['name'] ?? 'Project'}'),
+                ),
+            ],
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 11),
+              child: Row(
+                children: [
+                  const Icon(Icons.layers_outlined, color: BmColors.blue),
+                  const SizedBox(width: 8),
+                  const Text('Active Project: '),
+                  Expanded(
+                    child: Text(
+                      name,
+                      style: const TextStyle(fontWeight: FontWeight.w800),
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ),
+                  if (projects.length > 1) const Icon(Icons.expand_more),
+                ],
+              ),
+            ),
+          ),
+        ),
+      );
+  Widget dashboard(String name) => RefreshIndicator(
+    onRefresh: () async {
+      reload();
+      try {
+        await Future.wait(
+          [
+            summary,
+            today,
+            upcoming,
+            leads,
+          ].whereType<Future<Map<String, dynamic>>>(),
+        );
+      } catch (_) {}
+    },
+    child: ListView(
+      physics: const AlwaysScrollableScrollPhysics(),
+      padding: const EdgeInsets.fromLTRB(14, 5, 14, 16),
+      children: [
+        Text(
+          'Welcome, $name',
+          style: const TextStyle(
+            fontSize: 24,
+            fontWeight: FontWeight.w900,
+            color: BmColors.navy,
+          ),
+        ),
+        const Text('Here’s your workspace overview for today.'),
+        const SizedBox(height: 14),
+        title('Performance snapshot'),
+        const SizedBox(height: 8),
+        FutureBuilder<Map<String, dynamic>>(
+          future: summary,
+          builder: (ctx, snap) {
+            final data = objectOf(snap.data?['data']),
+                tasks = objectOf(data['tasks']),
+                crm = objectOf(data['crm']);
+            return Column(
+              children: [
+                Row(
+                  children: [
+                    stat(
+                      'Pending tasks',
+                      tasks['pending'],
+                      Icons.assignment_outlined,
+                      BmColors.blue,
+                      canTasks ? () => select(1) : null,
+                    ),
+                    const SizedBox(width: 8),
+                    stat(
+                      'In progress',
+                      tasks['in_progress'],
+                      Icons.timelapse,
+                      BmColors.cyan,
+                      canTasks ? () => select(1) : null,
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 8),
+                Row(
+                  children: [
+                    stat(
+                      'My leads',
+                      crm['total_leads'],
+                      Icons.people_alt_outlined,
+                      BmColors.teal,
+                      canLeads ? () => select(3) : null,
+                    ),
+                    const SizedBox(width: 8),
+                    stat(
+                      'Overdue follow-ups',
+                      crm['overdue_followups'],
+                      Icons.event_busy,
+                      Colors.red.shade700,
+                      canLeads ? () => select(3) : null,
+                    ),
+                  ],
+                ),
+                if (snap.hasError)
+                  const Text('Statistics unavailable. Pull down to retry.'),
+              ],
+            );
+          },
+        ),
+        const SizedBox(height: 12),
+        FutureBuilder<Map<String, dynamic>>(
+          future: today,
+          builder: (ctx, snap) {
+            final data = objectOf(snap.data?['data']);
+            return BmSoftCard(
+              child: Row(
+                children: [
+                  const CircleAvatar(
+                    backgroundColor: Color(0xFFD6F8ED),
+                    child: Icon(Icons.fingerprint, color: BmColors.teal),
+                  ),
+                  const SizedBox(width: 9),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        const Text(
+                          'Attendance',
+                          style: TextStyle(fontWeight: FontWeight.w800),
+                        ),
+                        Text(
+                          snap.hasError
+                              ? 'Attendance unavailable'
+                              : friendlyStatus(data['status']),
+                        ),
+                        if (data['check_in_time'] != null)
+                          Text(
+                            'In: ${displayDate(data['check_in_time'])}',
+                            style: const TextStyle(fontSize: 11),
+                          ),
+                      ],
+                    ),
+                  ),
+                  OutlinedButton(
+                    onPressed: () => select(2),
+                    child: Text(
+                      data['can_check_out'] == true
+                          ? 'Check out'
+                          : data['can_check_in'] == true
+                          ? 'Check in'
+                          : 'View',
+                    ),
+                  ),
+                ],
+              ),
+            );
+          },
+        ),
+        if (canTasks) ...[
+          const SizedBox(height: 8),
+          heading('Upcoming Tasks', () => select(1)),
+          FutureBuilder<Map<String, dynamic>>(
+            future: upcoming,
+            builder: (ctx, snap) {
+              if (snap.connectionState == ConnectionState.waiting)
+                return const LinearProgressIndicator();
+              if (snap.hasError)
+                return const Text('Tasks unavailable. Open My Tasks to retry.');
+              final rows = listOf(snap.data?['data']).map(objectOf);
+              return Column(
+                children: [
+                  if (rows.isEmpty)
+                    const BmSoftCard(child: Text('No tasks due today.')),
+                  for (final row in rows)
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: 7),
+                      child: taskRow(row, () async {
+                        final id = numberOf(row['id']);
+                        if (id == null || widget.projectId == null) return;
+                        await Navigator.push(
+                          context,
+                          BmSlideRoute<void>(
+                            page: EmployeeTaskDetail(
+                              api: widget.api,
+                              projectId: widget.projectId!,
+                              id: id,
+                            ),
+                          ),
+                        );
+                        if (mounted) reload();
+                      }),
+                    ),
+                ],
+              );
+            },
+          ),
+        ],
+        if (canLeads) ...[
+          const SizedBox(height: 8),
+          heading('Lead Follow-up', () => select(3)),
+          FutureBuilder<Map<String, dynamic>>(
+            future: leads,
+            builder: (ctx, snap) {
+              if (snap.connectionState == ConnectionState.waiting)
+                return const LinearProgressIndicator();
+              if (snap.hasError)
+                return const Text(
+                  'Follow-ups unavailable. Open My Leads to retry.',
+                );
+              final rows = listOf(snap.data?['data']).map(objectOf);
+              return Column(
+                children: [
+                  if (rows.isEmpty)
+                    const BmSoftCard(child: Text('No follow-ups due today.')),
+                  for (final row in rows)
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: 7),
+                      child: BmSoftCard(
+                        padding: EdgeInsets.zero,
+                        child: ListTile(
+                          leading: const Icon(
+                            Icons.people_outline,
+                            color: BmColors.blue,
+                          ),
+                          title: Text(displayLeadName(row)),
+                          subtitle: Text(
+                            'Follow-up: ${displayDate(row['follow_up'])}',
+                          ),
+                          trailing: const Icon(Icons.chevron_right),
+                          onTap: () async {
+                            final id = numberOf(row['id']);
+                            if (id == null || widget.projectId == null) return;
+                            await Navigator.push(
+                              context,
+                              BmSlideRoute<void>(
+                                page: LeadDetail(
+                                  api: widget.api,
+                                  id: id,
+                                  projectId: widget.projectId!,
+                                  permissions: crmPermissions,
+                                ),
+                              ),
+                            );
+                            if (mounted) reload();
+                          },
+                        ),
+                      ),
+                    ),
+                ],
+              );
+            },
+          ),
+        ],
+        if (widget.modules.isNotEmpty) ...[
+          const SizedBox(height: 12),
+          heading('Explore modules', () => shell.currentState?.openDrawer()),
+          for (final item in widget.modules.take(4))
+            Padding(
+              padding: const EdgeInsets.only(bottom: 7),
+              child: BmSoftCard(
+                padding: EdgeInsets.zero,
+                child: ListTile(
+                  leading: Icon(item.icon, color: BmColors.blue),
+                  title: Text(item.title),
+                  trailing: const Icon(Icons.chevron_right),
+                  onTap: () => widget.onModule(item),
+                ),
+              ),
+            ),
+        ],
+      ],
+    ),
+  );
+  @override
+  Widget build(BuildContext context) {
+    final user = objectOf(widget.profile['user']),
+        name = user['name']?.toString() ?? 'Employee';
+    final projects = listOf(
+      widget.profile['projects'],
+    ).map(objectOf).where((p) => numberOf(p['id']) != null).toList();
+    final current = projects.where(
+          (p) => numberOf(p['id']) == widget.projectId,
+        ),
+        project = widget.projectId;
+    final projectName = current.isEmpty
+        ? 'Select project'
+        : '${current.first['name'] ?? 'Project'}';
+    final Widget body = project == null || tab == 0
+        ? dashboard(name)
+        : tab == 1
+        ? EmployeeTasks(api: widget.api, projectId: project, embedded: true)
+        : tab == 2
+        ? EmployeeAttendance(
+            api: widget.api,
+            projectId: project,
+            embedded: true,
+          )
+        : CrmScreen(
+            api: widget.api,
+            projectId: project,
+            permissions: crmPermissions,
+            embedded: true,
+          );
+    return Scaffold(
+      key: shell,
+      backgroundColor: BmColors.background,
+      appBar: AppBar(
+        title: const Row(
+          children: [
+            BmLogo(size: 30),
+            SizedBox(width: 7),
+            Expanded(
+              child: Text(
+                employeeBrand,
+                maxLines: 2,
+                style: TextStyle(fontSize: 16, fontWeight: FontWeight.w900),
+              ),
+            ),
+          ],
+        ),
+        leading: IconButton(
+          tooltip: 'Open menu',
+          icon: const Icon(Icons.menu),
+          onPressed: () => shell.currentState?.openDrawer(),
+        ),
+        actions: [
+          IconButton(
+            tooltip: 'Notifications',
+            onPressed: notifications,
+            icon: Badge(
+              isLabelVisible: (inbox.unread ?? 0) > 0,
+              label: Text(
+                (inbox.unread ?? 0) > 99 ? '99+' : '${inbox.unread ?? 0}',
+              ),
+              child: const Icon(Icons.notifications_none),
+            ),
+          ),
+          IconButton(
+            tooltip: 'Settings',
+            onPressed: settings,
+            icon: CircleAvatar(
+              radius: 15,
+              backgroundColor: const Color(0xFFDCE6F5),
+              child: Text(
+                _initials(name),
+                style: const TextStyle(
+                  fontSize: 11,
+                  color: BmColors.navy,
+                  fontWeight: FontWeight.bold,
+                ),
+              ),
+            ),
+          ),
+        ],
+      ),
+      drawer: Drawer(
+        child: SafeArea(
+          child: Column(
+            children: [
+              ListTile(
+                leading: const BmLogo(size: 38),
+                title: Text(
+                  name,
+                  style: const TextStyle(fontWeight: FontWeight.w900),
+                ),
+                subtitle: const Text(employeeBrand),
+                trailing: IconButton(
+                  tooltip: 'Close menu',
+                  icon: const Icon(Icons.close),
+                  onPressed: () => Navigator.pop(context),
+                ),
+              ),
+              Expanded(
+                child: ListView(
+                  children: [
+                    ListTile(
+                      leading: const Icon(Icons.home_outlined),
+                      title: const Text('Dashboard'),
+                      onTap: () {
+                        Navigator.pop(context);
+                        select(0);
+                      },
+                    ),
+                    if (canTasks)
+                      ListTile(
+                        leading: const Icon(Icons.assignment_outlined),
+                        title: const Text('My Tasks'),
+                        onTap: () {
+                          Navigator.pop(context);
+                          select(1);
+                        },
+                      ),
+                    ListTile(
+                      leading: const Icon(Icons.access_time),
+                      title: const Text('Attendance'),
+                      onTap: () {
+                        Navigator.pop(context);
+                        select(2);
+                      },
+                    ),
+                    ListTile(
+                      leading: const Icon(Icons.notifications_none),
+                      title: const Text('Notifications'),
+                      onTap: () {
+                        Navigator.pop(context);
+                        notifications();
+                      },
+                    ),
+                    for (final item in widget.modules)
+                      ListTile(
+                        leading: Icon(item.icon),
+                        title: Text(item.title),
+                        onTap: () {
+                          Navigator.pop(context);
+                          widget.onModule(item);
+                        },
+                      ),
+                    const Divider(),
+                    ListTile(
+                      leading: const Icon(Icons.fact_check_outlined),
+                      title: const Text('API Diagnostics'),
+                      onTap: () {
+                        Navigator.pop(context);
+                        Navigator.push(
+                          context,
+                          BmSlideRoute<void>(
+                            page: ApiDiagnosticsScreen(
+                              api: widget.api,
+                              projectId: project,
+                            ),
+                          ),
+                        );
+                      },
+                    ),
+                    ListTile(
+                      leading: const Icon(Icons.settings_outlined),
+                      title: const Text('Settings'),
+                      onTap: () {
+                        Navigator.pop(context);
+                        settings();
+                      },
+                    ),
+                    ListTile(
+                      leading: const Icon(Icons.logout, color: Colors.red),
+                      title: const Text('Logout'),
+                      onTap: loggingOut
+                          ? null
+                          : () {
+                              Navigator.pop(context);
+                              logout();
+                            },
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+      bottomNavigationBar: NavigationBar(
+        selectedIndex: tab,
+        onDestinationSelected: select,
+        animationDuration: const Duration(milliseconds: 280),
+        backgroundColor: Colors.white,
+        indicatorColor: const Color(0xFFDCEAFF),
+        labelBehavior: NavigationDestinationLabelBehavior.alwaysShow,
+        destinations: [
+          const NavigationDestination(
+            icon: Icon(Icons.home_outlined),
+            selectedIcon: Icon(Icons.home, color: BmColors.blue),
+            label: 'Home',
+          ),
+          NavigationDestination(
+            icon: Icon(
+              Icons.assignment_outlined,
+              color: canTasks ? null : BmColors.muted,
+            ),
+            selectedIcon: const Icon(Icons.assignment, color: BmColors.blue),
+            enabled: canTasks,
+            label: 'Tasks',
+          ),
+          const NavigationDestination(
+            icon: Icon(Icons.access_time),
+            selectedIcon: Icon(Icons.watch_later, color: BmColors.blue),
+            label: 'Attendance',
+          ),
+          NavigationDestination(
+            icon: Icon(
+              Icons.people_outline,
+              color: canLeads ? null : BmColors.muted,
+            ),
+            selectedIcon: const Icon(Icons.people, color: BmColors.blue),
+            enabled: canLeads,
+            label: 'Leads',
+          ),
+          const NavigationDestination(
+            icon: Icon(Icons.more_horiz),
+            label: 'More',
+          ),
+        ],
+      ),
+      body: SafeArea(
+        bottom: false,
+        child: Column(
+          children: [
+            projectPicker(projects, projectName),
+            if (loggingOut) const LinearProgressIndicator(),
+            Expanded(
+              child: AnimatedSwitcher(
+                duration: const Duration(milliseconds: 260),
+                transitionBuilder: (child, a) => FadeTransition(
+                  opacity: a,
+                  child: SlideTransition(
+                    position: Tween<Offset>(
+                      begin: const Offset(.035, 0),
+                      end: Offset.zero,
+                    ).animate(a),
+                    child: child,
+                  ),
+                ),
+                child: KeyedSubtree(
+                  key: ValueKey('$project:$tab'),
+                  child: body,
+                ),
+              ),
+            ),
+          ],
+        ),
       ),
     );
-
-  Widget _quick(IconData icon, String label, Color color, VoidCallback action) =>
-    BmSoftCard(padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 3),
-      child: InkWell(onTap: action, child: Column(children: [
-        Container(width: 42, height: 42,
-          decoration: BoxDecoration(color: color.withValues(alpha: .13),
-            borderRadius: BorderRadius.circular(12)),
-          child: Icon(icon, color: color)),
-        const SizedBox(height: 8),
-        Text(label, textAlign: TextAlign.center, maxLines: 1,
-          overflow: TextOverflow.ellipsis,
-          style: const TextStyle(fontSize: 10, fontWeight: FontWeight.w700)),
-      ])));
-
-  Widget _drawerItem(IconData icon, String title, VoidCallback action,
-      {bool selected = false, bool danger = false}) =>
-    Padding(padding: const EdgeInsets.symmetric(vertical: 2),
-      child: Material(color: selected ? const Color(0xFFE7EDFF) : Colors.transparent,
-        borderRadius: BorderRadius.circular(13),
-        child: ListTile(
-          dense: true, leading: Icon(icon,
-            color: danger ? Colors.red : (selected ? BmColors.blue : BmColors.navy)),
-          title: Text(title, maxLines: 1, overflow: TextOverflow.ellipsis,
-            style: TextStyle(color: danger ? Colors.red : BmColors.navy,
-              fontWeight: selected ? FontWeight.w800 : FontWeight.w600)),
-          onTap: action,
-        ),
-      ));
-
-  Widget _bottom(IconData icon, String title, VoidCallback action, {bool active = false}) =>
-    InkWell(onTap: action, borderRadius: BorderRadius.circular(12),
-      child: Padding(padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-        child: Column(mainAxisSize: MainAxisSize.min, children: [
-          Icon(icon, color: active ? BmColors.blue : BmColors.muted),
-          const SizedBox(height: 4),
-          Text(title, style: TextStyle(fontSize: 11,
-            fontWeight: FontWeight.w700,
-            color: active ? BmColors.blue : BmColors.muted)),
-        ])));
+  }
 }
 
 class BmSettings extends StatefulWidget {
@@ -584,8 +1142,7 @@ class _BmSettingsState extends State<BmSettings> {
       }
     } catch (error) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('$error')));
+        await EmployeeFeedback.failure(context, error);
       }
     } finally {
       if (mounted) {
@@ -593,36 +1150,64 @@ class _BmSettingsState extends State<BmSettings> {
       }
     }
   }
+
   @override
   Widget build(BuildContext context) => Scaffold(
     backgroundColor: BmColors.background,
     appBar: AppBar(title: const Text('Settings')),
-    body: ListView(padding: const EdgeInsets.all(18), children: [
-      const SizedBox(height: 12),
-      const Text('Security & sign in', style: TextStyle(
-        color: BmColors.navy, fontSize: 20, fontWeight: FontWeight.w800)),
-      const SizedBox(height: 14),
-      BmSoftCard(child: SwitchListTile.adaptive(
-        contentPadding: EdgeInsets.zero,
-        secondary: const Icon(Icons.fingerprint_rounded, color: BmColors.purple, size: 32),
-        title: const Text('Fingerprint / Face unlock',
-          style: TextStyle(fontWeight: FontWeight.bold)),
-        subtitle: const Text(
-          'When enabled, biometrics will be requested when you open the app. '
-          'Only you can turn this setting off.'),
-        value: enabled, onChanged: busy ? null : update,
-      )),
-      const SizedBox(height: 14),
-      const BmSoftCard(child: Row(children: [
-        Icon(Icons.lock_outline_rounded, color: BmColors.teal),
-        SizedBox(width: 12),
-        Expanded(child: Text('Recent account emails are remembered. '
-          'Passwords are stored encrypted only after you opt in '
-          'and verify biometrics. Turning biometric sign-in off '
-          'deletes those saved passwords.',
-          style: TextStyle(color: BmColors.muted))),
-      ])),
-    ]),
+    body: ListView(
+      padding: const EdgeInsets.all(18),
+      children: [
+        const SizedBox(height: 12),
+        const Text(
+          'Security & sign in',
+          style: TextStyle(
+            color: BmColors.navy,
+            fontSize: 20,
+            fontWeight: FontWeight.w800,
+          ),
+        ),
+        const SizedBox(height: 14),
+        BmSoftCard(
+          child: SwitchListTile.adaptive(
+            contentPadding: EdgeInsets.zero,
+            secondary: const Icon(
+              Icons.fingerprint_rounded,
+              color: BmColors.purple,
+              size: 32,
+            ),
+            title: const Text(
+              'Fingerprint / Face unlock',
+              style: TextStyle(fontWeight: FontWeight.bold),
+            ),
+            subtitle: const Text(
+              'When enabled, biometrics will be requested when you open the app. '
+              'Only you can turn this setting off.',
+            ),
+            value: enabled,
+            onChanged: busy ? null : update,
+          ),
+        ),
+        const SizedBox(height: 14),
+        const BmSoftCard(
+          child: Row(
+            children: [
+              Icon(Icons.lock_outline_rounded, color: BmColors.teal),
+              SizedBox(width: 12),
+              Expanded(
+                child: Text(
+                  'Recent account emails are remembered. '
+                  'Passwords are stored encrypted only after you opt in '
+                  'and verify biometrics. Turning biometric sign-in off '
+                  'deletes those saved passwords.',
+                  style: TextStyle(color: BmColors.muted),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ],
+    ),
   );
 }
 

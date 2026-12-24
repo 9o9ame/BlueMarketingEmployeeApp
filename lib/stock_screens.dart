@@ -97,7 +97,7 @@ class _StockRecordsState extends State<StockRecords> {
     appBar: AppBar(title: Text(widget.title)),
     body: Column(children: [
       BmModuleHero(title: widget.title,
-        subtitle: 'Live records from BlueMarketing inventory',
+        subtitle: 'Live records from Smart Developer ERP inventory',
         icon: Icons.inventory_2_outlined, accent: BmColors.purple),
       if (isReport) const Card(child: ListTile(
         leading: Icon(Icons.warning_amber_outlined),

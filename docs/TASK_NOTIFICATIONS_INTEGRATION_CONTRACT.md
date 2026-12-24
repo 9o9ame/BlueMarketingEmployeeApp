@@ -1,4 +1,5 @@
 # BlueMarketing Task Notifications — Mobile/Backend Integration Contract
+n> Historical planning contract. The implemented employee workspace is documented in [EMPLOYEE_WORKSPACE.md](EMPLOYEE_WORKSPACE.md).
 
 Status: **backend not yet implemented or verified**. Inspected Laravel `routes/api.php` on `upgrade/laravel-framework` at 2026-11-03: no `/api/v1/mobile/tasks`, `notifications`, or device-token routes exist. No Laravel backend changes in this Flutter batch.
 

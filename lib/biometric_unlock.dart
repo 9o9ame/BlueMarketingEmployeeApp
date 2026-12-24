@@ -20,7 +20,7 @@ class BiometricUnlock {
     try {
       if (!await available()) return false;
       return await _auth.authenticate(
-        localizedReason: 'Unlock your BlueMarketing employee session',
+        localizedReason: 'Unlock your Smart Developer ERP employee session',
         biometricOnly: true,
         persistAcrossBackgrounding: true,
       );

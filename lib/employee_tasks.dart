@@ -1,0 +1,648 @@
+import 'dart:async';
+import 'dart:math';
+import 'package:flutter/material.dart';
+import 'live_employee_app.dart';
+import 'premium_design.dart';
+import 'employee_feedback.dart';
+
+String timerRequestKey() {
+  final b = List<int>.generate(16, (_) => Random.secure().nextInt(256));
+  b[6] = (b[6] & 15) | 64;
+  b[8] = (b[8] & 63) | 128;
+  final h = b.map((n) => n.toRadixString(16).padLeft(2, '0')).join();
+  return '${h.substring(0, 8)}-${h.substring(8, 12)}-${h.substring(12, 16)}-${h.substring(16, 20)}-${h.substring(20)}';
+}
+
+Color taskColor(dynamic value) {
+  switch (value?.toString()) {
+    case 'overdue':
+    case 'high':
+    case 'urgent':
+    case 'cancelled':
+      return Colors.red.shade700;
+    case 'completed':
+    case 'low':
+      return BmColors.teal;
+    case 'medium':
+      return Colors.orange.shade800;
+    case 'in_progress':
+      return BmColors.cyan;
+    default:
+      return BmColors.blue;
+  }
+}
+
+Widget taskRow(Map<String, dynamic> row, VoidCallback? tap) {
+  final status = row['display_status'] ?? row['status'];
+  return BmSoftCard(
+    padding: EdgeInsets.zero,
+    child: IntrinsicHeight(
+      child: Row(
+        children: [
+          Container(width: 4, color: taskColor(status)),
+          Expanded(
+            child: ListTile(
+              leading: const Icon(
+                Icons.assignment_outlined,
+                color: BmColors.blue,
+              ),
+              title: Text(
+                '${row['title'] ?? 'Task'}',
+                style: const TextStyle(fontWeight: FontWeight.w800),
+              ),
+              subtitle: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text('Due: ${displayDate(row['due_date'])}'),
+                  Wrap(
+                    spacing: 5,
+                    runSpacing: 4,
+                    children: [
+                      BmStatusChip(
+                        label: friendlyStatus(status),
+                        color: taskColor(status),
+                      ),
+                      BmStatusChip(
+                        label: friendlyStatus(row['priority']),
+                        color: taskColor(row['priority']),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+              trailing: const Icon(Icons.chevron_right),
+              onTap: tap,
+            ),
+          ),
+        ],
+      ),
+    ),
+  );
+}
+
+class EmployeeTasks extends StatefulWidget {
+  const EmployeeTasks({
+    super.key,
+    required this.api,
+    required this.projectId,
+    this.embedded = false,
+  });
+  final ApiClient api;
+  final int projectId;
+  final bool embedded;
+  @override
+  State<EmployeeTasks> createState() => _EmployeeTasksState();
+}
+
+class _EmployeeTasksState extends State<EmployeeTasks> {
+  final search = TextEditingController();
+  int page = 1;
+  String status = '', priority = '';
+  late Future<Map<String, dynamic>> data, summary;
+  @override
+  void initState() {
+    super.initState();
+    load();
+  }
+
+  @override
+  void dispose() {
+    search.dispose();
+    super.dispose();
+  }
+
+  void load({bool reset = false}) {
+    if (reset) page = 1;
+    final q = {'project_id': '${widget.projectId}'};
+    data = widget.api.call(
+      'GET',
+      'tasks',
+      query: {
+        ...q,
+        'page': '$page',
+        'per_page': '20',
+        if (status.isNotEmpty) 'status': status,
+        if (priority.isNotEmpty) 'priority': priority,
+        if (search.text.trim().isNotEmpty) 'search': search.text.trim(),
+      },
+    );
+    summary = widget.api.call('GET', 'tasks/summary', query: q);
+    if (mounted) setState(() {});
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final body = Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        const Padding(
+          padding: EdgeInsets.fromLTRB(16, 12, 16, 0),
+          child: Text(
+            'My Tasks',
+            style: TextStyle(
+              fontSize: 25,
+              fontWeight: FontWeight.w900,
+              color: BmColors.navy,
+            ),
+          ),
+        ),
+        const Padding(
+          padding: EdgeInsets.symmetric(horizontal: 16),
+          child: Text('Manage and track your assigned tasks.'),
+        ),
+        Padding(
+          padding: const EdgeInsets.all(12),
+          child: TextField(
+            controller: search,
+            textInputAction: TextInputAction.search,
+            onSubmitted: (_) => load(reset: true),
+            decoration: InputDecoration(
+              labelText: 'Search tasks',
+              prefixIcon: const Icon(Icons.search),
+              suffixIcon: IconButton(
+                onPressed: () => load(reset: true),
+                icon: const Icon(Icons.arrow_forward),
+              ),
+            ),
+          ),
+        ),
+        FutureBuilder<Map<String, dynamic>>(
+          future: summary,
+          builder: (ctx, snap) {
+            final counts = objectOf(snap.data?['data']);
+            return SingleChildScrollView(
+              scrollDirection: Axis.horizontal,
+              padding: const EdgeInsets.symmetric(horizontal: 12),
+              child: Row(
+                children: [
+                  for (final f in {
+                    '': 'All',
+                    'pending_work': 'Pending',
+                    'in_progress': 'In progress',
+                    'completed': 'Done',
+                    'overdue': 'Overdue',
+                    'due_today': 'Due today',
+                  }.entries)
+                    Padding(
+                      padding: const EdgeInsets.only(right: 5),
+                      child: ChoiceChip(
+                        label: Text(
+                          '${f.value}${counts[f.key.isEmpty
+                                      ? 'total'
+                                      : f.key == 'pending_work'
+                                      ? 'pending'
+                                      : f.key] == null ? '' : ' (${counts[f.key.isEmpty
+                                    ? 'total'
+                                    : f.key == 'pending_work'
+                                    ? 'pending'
+                                    : f.key]})'}',
+                        ),
+                        selected: status == f.key,
+                        onSelected: (_) {
+                          status = f.key;
+                          load(reset: true);
+                        },
+                      ),
+                    ),
+                  PopupMenuButton<String>(
+                    tooltip: 'Priority filter',
+                    initialValue: priority,
+                    onSelected: (p) {
+                      priority = p;
+                      load(reset: true);
+                    },
+                    itemBuilder: (_) => [
+                      for (final p in ['', 'urgent', 'high', 'medium', 'low'])
+                        PopupMenuItem(
+                          value: p,
+                          child: Text(
+                            p.isEmpty ? 'All priorities' : friendlyStatus(p),
+                          ),
+                        ),
+                    ],
+                    icon: const Icon(Icons.filter_list),
+                  ),
+                ],
+              ),
+            );
+          },
+        ),
+        Expanded(
+          child: FutureBuilder<Map<String, dynamic>>(
+            future: data,
+            builder: (ctx, snap) {
+              if (snap.connectionState == ConnectionState.waiting)
+                return const Center(child: CircularProgressIndicator());
+              if (snap.hasError)
+                return ErrorPanel(message: snap.error.toString(), retry: load);
+              final rows = listOf(snap.data?['data']).map(objectOf);
+              final last =
+                  numberOf(objectOf(snap.data?['meta'])['last_page']) ?? 1;
+              return Column(
+                children: [
+                  Expanded(
+                    child: RefreshIndicator(
+                      onRefresh: () async {
+                        load();
+                        try {
+                          await data;
+                        } catch (_) {}
+                      },
+                      child: ListView(
+                        physics: const AlwaysScrollableScrollPhysics(),
+                        padding: const EdgeInsets.all(12),
+                        children: [
+                          if (rows.isEmpty)
+                            const BmSoftCard(child: Text('No tasks found.')),
+                          for (final row in rows)
+                            Padding(
+                              padding: const EdgeInsets.only(bottom: 8),
+                              child: taskRow(row, () async {
+                                final id = numberOf(row['id']);
+                                if (id == null) return;
+                                await Navigator.push(
+                                  context,
+                                  BmSlideRoute<void>(
+                                    page: EmployeeTaskDetail(
+                                      api: widget.api,
+                                      projectId: widget.projectId,
+                                      id: id,
+                                    ),
+                                  ),
+                                );
+                                if (mounted) load();
+                              }),
+                            ),
+                        ],
+                      ),
+                    ),
+                  ),
+                  if (last > 1)
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+                      children: [
+                        IconButton(
+                          tooltip: 'Previous page',
+                          onPressed: page > 1
+                              ? () {
+                                  page--;
+                                  load();
+                                }
+                              : null,
+                          icon: const Icon(Icons.chevron_left),
+                        ),
+                        Text('Page $page / $last'),
+                        IconButton(
+                          tooltip: 'Next page',
+                          onPressed: page < last
+                              ? () {
+                                  page++;
+                                  load();
+                                }
+                              : null,
+                          icon: const Icon(Icons.chevron_right),
+                        ),
+                      ],
+                    ),
+                ],
+              );
+            },
+          ),
+        ),
+      ],
+    );
+    return widget.embedded
+        ? body
+        : Scaffold(
+            appBar: AppBar(title: const Text('My Tasks')),
+            body: body,
+          );
+  }
+}
+
+class EmployeeTaskDetail extends StatefulWidget {
+  const EmployeeTaskDetail({
+    super.key,
+    required this.api,
+    required this.projectId,
+    required this.id,
+  });
+  final ApiClient api;
+  final int projectId, id;
+  @override
+  State<EmployeeTaskDetail> createState() => _EmployeeTaskDetailState();
+}
+
+class _EmployeeTaskDetailState extends State<EmployeeTaskDetail> {
+  late Future<Map<String, dynamic>> data;
+  Map<String, dynamic>? row, retryBody;
+  bool busy = false;
+  Timer? clock;
+  DateTime? received;
+  @override
+  void initState() {
+    super.initState();
+    load();
+    clock = Timer.periodic(const Duration(seconds: 1), (_) {
+      if (mounted && row?['timer_started_at'] != null) setState(() {});
+    });
+  }
+
+  @override
+  void dispose() {
+    clock?.cancel();
+    super.dispose();
+  }
+
+  void load() {
+    data = widget.api
+        .call(
+          'GET',
+          'tasks/${widget.id}',
+          query: {'project_id': '${widget.projectId}'},
+        )
+        .then((r) {
+          if (mounted)
+            setState(() {
+              row = objectOf(r['data']);
+              received = DateTime.now();
+            });
+          return r;
+        });
+    if (mounted) setState(() {});
+  }
+
+  String duration() {
+    var seconds =
+        numberOf(row?['elapsed_seconds']) ??
+        numberOf(row?['tracked_seconds']) ??
+        0;
+    if (row?['timer_started_at'] != null && received != null)
+      seconds += DateTime.now().difference(received!).inSeconds;
+    return [
+      seconds ~/ 3600,
+      (seconds ~/ 60) % 60,
+      seconds % 60,
+    ].map((n) => n.toString().padLeft(2, '0')).join(':');
+  }
+
+  Future<void> action(String action, {bool status = false}) async {
+    if (busy) return;
+    if (!status && retryBody != null && retryBody!['action'] != action) {
+      await EmployeeFeedback.failure(
+        context,
+        'Retry the previous timer action first to avoid duplicate time.',
+      );
+      return;
+    }
+    Map<String, dynamic>? details;
+    if (!status && retryBody != null) {
+      details = retryBody;
+    } else if (status && action == 'completed' ||
+        !status && action == 'manual') {
+      details = await showDialog<Map<String, dynamic>>(
+        context: context,
+        builder: (_) => _TaskEvidence(
+          delay: status && row?['delay_reason_required'] == true,
+          manual: !status,
+        ),
+      );
+      if (details == null || !mounted) return;
+    }
+    if (!mounted ||
+        !await EmployeeFeedback.confirm(
+          context,
+          '${friendlyStatus(action)} this task?',
+        ) ||
+        !mounted)
+      return;
+    setState(() => busy = true);
+    final body = <String, dynamic>{
+      'project_id': widget.projectId,
+      ...?details,
+      if (status) 'status': action else 'action': action,
+      if (!status) 'request_key': details?['request_key'] ?? timerRequestKey(),
+    };
+    if (!status) retryBody = body;
+    try {
+      final r = await widget.api.call(
+        status ? 'PATCH' : 'POST',
+        'tasks/${widget.id}/${status ? 'status' : 'timer'}',
+        data: body,
+      );
+      if (!mounted) return;
+      retryBody = null;
+      setState(() {
+        row = objectOf(r['data']);
+        received = DateTime.now();
+      });
+      EmployeeFeedback.success(context, 'Task updated');
+      load();
+    } catch (e) {
+      if (e is ApiRequestException && e.statusCode < 500) retryBody = null;
+      if (mounted) await EmployeeFeedback.failure(context, e);
+    } finally {
+      if (mounted) setState(() => busy = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    appBar: AppBar(title: const Text('Task Details')),
+    body: FutureBuilder<Map<String, dynamic>>(
+      future: data,
+      builder: (ctx, snap) {
+        if (snap.hasError)
+          return ErrorPanel(message: snap.error.toString(), retry: load);
+        if (row == null)
+          return const Center(child: CircularProgressIndicator());
+        final item = row!,
+            actions = listOf(item['timer_actions']).map((v) => v.toString()),
+            statuses = listOf(
+              item['allowed_statuses'],
+            ).map((v) => v.toString());
+        return RefreshIndicator(
+          onRefresh: () async {
+            load();
+            try {
+              await data;
+            } catch (_) {}
+          },
+          child: ListView(
+            padding: const EdgeInsets.all(16),
+            children: [
+              taskRow(item, null),
+              const SizedBox(height: 12),
+              BmSoftCard(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text('Assigned by: ${item['created_by'] ?? '—'}'),
+                    Text('Assigned to: ${item['assigned_to'] ?? '—'}'),
+                    const Divider(),
+                    const Text(
+                      'Description',
+                      style: TextStyle(fontWeight: FontWeight.bold),
+                    ),
+                    Text('${item['description'] ?? 'No description'}'),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 12),
+              BmSoftCard(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Text(
+                      'Task Timer',
+                      style: TextStyle(fontWeight: FontWeight.bold),
+                    ),
+                    Text(
+                      duration(),
+                      style: const TextStyle(
+                        fontSize: 30,
+                        fontWeight: FontWeight.w900,
+                      ),
+                    ),
+                    Wrap(
+                      spacing: 6,
+                      children: [
+                        for (final a in actions)
+                          OutlinedButton(
+                            onPressed: busy ? null : () => action(a),
+                            child: Text(friendlyStatus(a)),
+                          ),
+                      ],
+                    ),
+                    if (actions.isEmpty)
+                      const Text('No timer actions available.'),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 12),
+              if (busy) const LinearProgressIndicator(),
+              for (final s in statuses)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 6),
+                  child: FilledButton(
+                    onPressed: busy ? null : () => action(s, status: true),
+                    child: Text(
+                      s == 'completed'
+                          ? 'Mark completed'
+                          : 'Mark ${friendlyStatus(s)}',
+                    ),
+                  ),
+                ),
+              if (item['completion_note'] != null)
+                BmSoftCard(
+                  child: Text('Completion note: ${item['completion_note']}'),
+                ),
+              const SizedBox(height: 12),
+              const Text(
+                'Execution History',
+                style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800),
+              ),
+              for (final h in listOf(item['history']).map(objectOf))
+                ListTile(
+                  leading: const Icon(Icons.timeline, color: BmColors.blue),
+                  title: Text(friendlyStatus(h['event'])),
+                  subtitle: Text(
+                    '${h['actor'] ?? '—'} · ${displayDate(h['at'])}',
+                  ),
+                ),
+              if (listOf(item['history']).isEmpty)
+                const Text('No execution history.'),
+            ],
+          ),
+        );
+      },
+    ),
+  );
+}
+
+class _TaskEvidence extends StatefulWidget {
+  const _TaskEvidence({this.delay = false, this.manual = false});
+  final bool delay, manual;
+  @override
+  State<_TaskEvidence> createState() => _TaskEvidenceState();
+}
+
+class _TaskEvidenceState extends State<_TaskEvidence> {
+  final form = GlobalKey<FormState>();
+  final note = TextEditingController(),
+      proof = TextEditingController(),
+      delay = TextEditingController(),
+      mins = TextEditingController();
+  int attempt = 0;
+  @override
+  void dispose() {
+    for (final c in [note, proof, delay, mins]) c.dispose();
+    super.dispose();
+  }
+
+  Widget field(TextEditingController c, String label, {bool number = false}) =>
+      Padding(
+        padding: const EdgeInsets.only(bottom: 8),
+        child: TextFormField(
+          controller: c,
+          autovalidateMode: AutovalidateMode.onUserInteraction,
+          keyboardType: number ? TextInputType.number : TextInputType.text,
+          decoration: InputDecoration(labelText: label),
+          validator: (v) => v == null || v.trim().isEmpty
+              ? 'Required'
+              : number && (int.tryParse(v) == null || int.parse(v) < 1)
+              ? 'Enter positive minutes'
+              : null,
+        ),
+      );
+  @override
+  Widget build(BuildContext context) => AlertDialog(
+    title: Text(widget.manual ? 'Log manual time' : 'Completion evidence'),
+    content: SingleChildScrollView(
+      child: ValidationShake(
+        attempt: attempt,
+        child: Form(
+          key: form,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              if (widget.manual) field(mins, 'Minutes', number: true),
+              field(note, widget.manual ? 'Note' : 'Completion note'),
+              if (!widget.manual) field(proof, 'Evidence reference'),
+              if (widget.delay) field(delay, 'Delay reason'),
+            ],
+          ),
+        ),
+      ),
+    ),
+    actions: [
+      TextButton(
+        onPressed: () => Navigator.pop(context),
+        child: const Text('Cancel'),
+      ),
+      FilledButton(
+        onPressed: () async {
+          if (!form.currentState!.validate()) {
+            setState(() => attempt++);
+            await EmployeeFeedback.failure(
+              context,
+              'Complete the required fields.',
+            );
+            return;
+          }
+          Navigator.pop(
+            context,
+            widget.manual
+                ? {'minutes': int.parse(mins.text), 'note': note.text.trim()}
+                : {
+                    'completion_note': note.text.trim(),
+                    'proof': proof.text.trim(),
+                    if (widget.delay) 'delay_reason': delay.text.trim(),
+                  },
+          );
+        },
+        child: const Text('Continue'),
+      ),
+    ],
+  );
+}

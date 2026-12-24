@@ -1,3 +1,4 @@
+import 'employee_feedback.dart';
 import 'package:flutter/material.dart';
 import 'live_employee_app.dart';
 
@@ -30,7 +31,10 @@ class StockEntryFormValidation {
 
 class StockEntryForm extends StatefulWidget {
   const StockEntryForm({
-    super.key, required this.api, required this.projectId, required this.flow,
+    super.key,
+    required this.api,
+    required this.projectId,
+    required this.flow,
   });
   final ApiClient api;
   final int projectId;
@@ -51,13 +55,16 @@ class _StockEntryFormState extends State<StockEntryForm> {
   int? partyId;
   int? itemId;
   bool saving = false;
-  String? issue;
+  int validationAttempt = 0;
 
   @override
   void initState() {
     super.initState();
-    catalog = widget.api.call('GET', 'stock/meta',
-      query: {'project_id': widget.projectId.toString()});
+    catalog = widget.api.call(
+      'GET',
+      'stock/meta',
+      query: {'project_id': widget.projectId.toString()},
+    );
   }
 
   @override
@@ -79,36 +86,34 @@ class _StockEntryFormState extends State<StockEntryForm> {
 
   static String? checkRate(String? text) {
     return StockEntryFormValidation.rateMinor(text) == null
-        ? 'Enter a valid PKR amount (up to 2 decimals)' : null;
+        ? 'Enter a valid PKR amount (up to 2 decimals)'
+        : null;
   }
 
   Future<void> submit() async {
+    if (saving) return;
     if (!form.currentState!.validate() || partyId == null || itemId == null) {
-      setState(() => issue = 'Select a valid party and item.');
+      setState(() => validationAttempt++);
+      await EmployeeFeedback.failure(
+        context,
+        'Review required item, party, quantity and rate.',
+      );
       return;
     }
-    final accepted = await showDialog<bool>(
-      context: context,
-      builder: (dialog) => AlertDialog(
-        title: Text('Confirm stock ${widget.flow}'),
-        content: const Text(
-          'This stock transaction can affect inventory balances and financial ledgers. '
-          'Review the item, quantity, rate and party before saving.',
-        ),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(dialog, false),
-            child: const Text('Cancel')),
-          FilledButton(onPressed: () => Navigator.pop(dialog, true),
-            child: const Text('Confirm and post')),
-        ],
-      ),
+    final accepted = await EmployeeFeedback.confirm(
+      context,
+      'This stock transaction can affect inventory balances and financial ledgers. Review the item, quantity, rate and party before saving.',
     );
     if (accepted != true || !mounted) {
       return;
     }
-    setState(() { saving = true; issue = null; });
+    setState(() {
+      saving = true;
+    });
     try {
-      await widget.api.call('POST', 'stock/entries/${widget.flow.toLowerCase()}',
+      await widget.api.call(
+        'POST',
+        'stock/entries/${widget.flow.toLowerCase()}',
         data: {
           'project_id': widget.projectId,
           'date': stockDate(day),
@@ -123,13 +128,15 @@ class _StockEntryFormState extends State<StockEntryForm> {
               'rate': StockEntryFormValidation.rateMinor(rate.text.trim()),
             },
           ],
-        });
+        },
+      );
       if (mounted) {
+        EmployeeFeedback.success(context, 'Stock entry posted');
         Navigator.pop(context, true);
       }
     } catch (error) {
       if (mounted) {
-        setState(() => issue = '$error');
+        await EmployeeFeedback.failure(context, error);
       }
     } finally {
       if (mounted) {
@@ -151,86 +158,134 @@ class _StockEntryFormState extends State<StockEntryForm> {
           return const Center(child: CircularProgressIndicator());
         }
         final data = objectOf(snapshot.data!['data']);
-        final parties = listOf(data['parties']).map(objectOf)
-            .where((value) => numberOf(value['id']) != null).toList();
-        final items = listOf(data['items']).map(objectOf)
-            .where((value) => numberOf(value['id']) != null).toList();
-        return Form(key: form, child: ListView(
-          padding: const EdgeInsets.all(18),
-          children: [
-            const ListTile(
-              leading: Icon(Icons.warning_amber_outlined),
-              title: Text('Live stock transaction'),
-              subtitle: Text('Entries are currently company-wide. '
-                'Backend validates permission and inventory availability.'),
+        final parties = listOf(data['parties'])
+            .map(objectOf)
+            .where((value) => numberOf(value['id']) != null)
+            .toList();
+        final items = listOf(data['items'])
+            .map(objectOf)
+            .where((value) => numberOf(value['id']) != null)
+            .toList();
+        return ValidationShake(
+          attempt: validationAttempt,
+          child: Form(
+            key: form,
+            child: ListView(
+              padding: const EdgeInsets.all(18),
+              children: [
+                const ListTile(
+                  leading: Icon(Icons.warning_amber_outlined),
+                  title: Text('Live stock transaction'),
+                  subtitle: Text(
+                    'Entries are currently company-wide. '
+                    'Backend validates permission and inventory availability.',
+                  ),
+                ),
+                OutlinedButton.icon(
+                  icon: const Icon(Icons.calendar_month),
+                  label: Text(stockDate(day)),
+                  onPressed: () async {
+                    final next = await showDatePicker(
+                      context: context,
+                      initialDate: day,
+                      firstDate: DateTime(2020),
+                      lastDate: DateTime(2100),
+                    );
+                    if (next != null) {
+                      setState(() => day = next);
+                    }
+                  },
+                ),
+                const SizedBox(height: 12),
+                DropdownButtonFormField<int>(
+                  autovalidateMode: AutovalidateMode.onUserInteraction,
+                  initialValue: partyId,
+                  decoration: const InputDecoration(labelText: 'Stock party'),
+                  items: parties
+                      .map(
+                        (row) => DropdownMenuItem<int>(
+                          value: numberOf(row['id']),
+                          child: Text(
+                            '${row['name'] ?? ''} (${row['type'] ?? ''})',
+                          ),
+                        ),
+                      )
+                      .toList(),
+                  onChanged: (value) => setState(() => partyId = value),
+                  validator: (value) => value == null ? 'Required' : null,
+                ),
+                const SizedBox(height: 12),
+                DropdownButtonFormField<int>(
+                  autovalidateMode: AutovalidateMode.onUserInteraction,
+                  initialValue: itemId,
+                  decoration: const InputDecoration(labelText: 'Stock item'),
+                  items: items
+                      .map(
+                        (row) => DropdownMenuItem<int>(
+                          value: numberOf(row['id']),
+                          child: Text(
+                            '${row['name'] ?? ''} · ${row['unit'] ?? ''}',
+                          ),
+                        ),
+                      )
+                      .toList(),
+                  onChanged: (value) => setState(() => itemId = value),
+                  validator: (value) => value == null ? 'Required' : null,
+                ),
+                const SizedBox(height: 12),
+                TextFormField(
+                  controller: quantity,
+                  autovalidateMode: AutovalidateMode.onUserInteraction,
+                  decoration: const InputDecoration(labelText: 'Quantity'),
+                  keyboardType: const TextInputType.numberWithOptions(
+                    decimal: true,
+                  ),
+                  validator: checkQuantity,
+                ),
+                const SizedBox(height: 12),
+                TextFormField(
+                  controller: rate,
+                  autovalidateMode: AutovalidateMode.onUserInteraction,
+                  decoration: const InputDecoration(labelText: 'Rate (PKR)'),
+                  keyboardType: const TextInputType.numberWithOptions(
+                    decimal: true,
+                  ),
+                  validator: checkRate,
+                ),
+                const SizedBox(height: 12),
+                TextFormField(
+                  controller: vehicle,
+                  decoration: const InputDecoration(
+                    labelText: 'Vehicle (optional)',
+                  ),
+                ),
+                const SizedBox(height: 12),
+                TextFormField(
+                  controller: driver,
+                  decoration: const InputDecoration(
+                    labelText: 'Driver (optional)',
+                  ),
+                ),
+                const SizedBox(height: 12),
+                TextFormField(
+                  controller: reason,
+                  maxLines: 3,
+                  decoration: const InputDecoration(
+                    labelText: 'Reason (optional)',
+                  ),
+                ),
+                const SizedBox(height: 12),
+                FilledButton.icon(
+                  onPressed: saving ? null : submit,
+                  icon: const Icon(Icons.save_outlined),
+                  label: Text(
+                    saving ? 'Posting...' : 'Post stock ${widget.flow}',
+                  ),
+                ),
+              ],
             ),
-            OutlinedButton.icon(
-              icon: const Icon(Icons.calendar_month),
-              label: Text(stockDate(day)),
-              onPressed: () async {
-                final next = await showDatePicker(context: context,
-                  initialDate: day, firstDate: DateTime(2020),
-                  lastDate: DateTime(2100));
-                if (next != null) {
-                  setState(() => day = next);
-                }
-              },
-            ),
-            const SizedBox(height: 12),
-            DropdownButtonFormField<int>(
-              initialValue: partyId,
-              decoration: const InputDecoration(labelText: 'Stock party'),
-              items: parties.map((row) => DropdownMenuItem<int>(
-                value: numberOf(row['id']),
-                child: Text('${row['name'] ?? ''} (${row['type'] ?? ''})'),
-              )).toList(),
-              onChanged: (value) => setState(() => partyId = value),
-              validator: (value) => value == null ? 'Required' : null,
-            ),
-            const SizedBox(height: 12),
-            DropdownButtonFormField<int>(
-              initialValue: itemId,
-              decoration: const InputDecoration(labelText: 'Stock item'),
-              items: items.map((row) => DropdownMenuItem<int>(
-                value: numberOf(row['id']),
-                child: Text('${row['name'] ?? ''} · ${row['unit'] ?? ''}'),
-              )).toList(),
-              onChanged: (value) => setState(() => itemId = value),
-              validator: (value) => value == null ? 'Required' : null,
-            ),
-            const SizedBox(height: 12),
-            TextFormField(
-              controller: quantity,
-              decoration: const InputDecoration(labelText: 'Quantity'),
-              keyboardType: const TextInputType.numberWithOptions(decimal: true),
-              validator: checkQuantity,
-            ),
-            const SizedBox(height: 12),
-            TextFormField(
-              controller: rate,
-              decoration: const InputDecoration(labelText: 'Rate (PKR)'),
-              keyboardType: const TextInputType.numberWithOptions(decimal: true),
-              validator: checkRate,
-            ),
-            const SizedBox(height: 12),
-            TextFormField(controller: vehicle,
-              decoration: const InputDecoration(labelText: 'Vehicle (optional)')),
-            const SizedBox(height: 12),
-            TextFormField(controller: driver,
-              decoration: const InputDecoration(labelText: 'Driver (optional)')),
-            const SizedBox(height: 12),
-            TextFormField(controller: reason, maxLines: 3,
-              decoration: const InputDecoration(labelText: 'Reason (optional)')),
-            const SizedBox(height: 12),
-            if (issue != null)
-              Text(issue!, style: const TextStyle(color: Colors.red)),
-            FilledButton.icon(
-              onPressed: saving ? null : submit,
-              icon: const Icon(Icons.save_outlined),
-              label: Text(saving ? 'Posting...' : 'Post stock ${widget.flow}'),
-            ),
-          ],
-        ));
+          ),
+        );
       },
     ),
   );

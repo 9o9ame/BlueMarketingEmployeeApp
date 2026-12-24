@@ -71,7 +71,7 @@ void main() {
       showFingerprint: true,
       onFingerprint: () => attempts++,
     )));
-    expect(find.text('BlueMarketing'), findsOneWidget);
+    expect(find.text('Smart Developer ERP'), findsOneWidget);
     expect(find.text('Employee Workspace'), findsOneWidget);
     expect(find.text('Secure sign in'), findsOneWidget);
     expect(find.byType(TextFormField), findsNWidgets(2));
