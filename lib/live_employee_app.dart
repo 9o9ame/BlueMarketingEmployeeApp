@@ -15,6 +15,7 @@ import 'project_reports.dart';
 import 'premium_design.dart';
 import 'employee_feedback.dart';
 import 'employee_motion.dart';
+import 'employee_launcher_branding.dart';
 import 'employee_attendance.dart';
 import 'employee_alerts.dart';
 import 'employee_inbox_sync.dart';
@@ -233,7 +234,10 @@ List<ModuleLink> allowedModules(
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
   EmployeeNativeAlerts.instance.initialize();
-  runApp(const BlueMarketingLiveApp());
+  runApp(EmployeeLauncherBrandingScope(
+    branding: EmployeeLauncherBranding(apiHost),
+    child: const BlueMarketingLiveApp(),
+  ));
 }
 
 class BlueMarketingLiveApp extends StatefulWidget {

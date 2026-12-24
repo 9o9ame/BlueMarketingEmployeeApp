@@ -91,17 +91,112 @@ foreach($item in @(
     if($null -eq $node){$node=$xml.CreateElement('meta-data');[void]$node.SetAttribute('name',$ns,$item.Name);[void]$android.AppendChild($node)}
     [void]$node.SetAttribute($item.Attribute,$ns,$item.Value)
 }
+# Four mutually exclusive, bundled launcher aliases target the same real activity.
+# Never alter applicationId, auth data, notification components or unrelated filters.
+$launcherAliases = [ordered]@{
+    LauncherDefault='ic_launcher'
+    LauncherErpDashboard='ic_launcher_erp_dashboard'
+    LauncherSmartBuildings='ic_launcher_smart_buildings'
+    LauncherErpNetwork='ic_launcher_erp_network'
+}
+$activity=@($android.activity | Where-Object { $null -ne $_ -and $_.GetAttribute('name',$ns) -in @('.MainActivity','com.bluemarketing.bluemarketing_employee.MainActivity') })
+if($activity.Count -ne 1){throw 'Expected one existing Kotlin MainActivity for launcher alias setup.'}
+$activity=$activity[0]
+$targetActivity=$activity.GetAttribute('name',$ns)
+function Test-LauncherFilter($filter) {
+    $actions=@($filter.action | Where-Object { $null -ne $_ -and $_.GetAttribute('name',$ns) -eq 'android.intent.action.MAIN' })
+    $categories=@($filter.category | Where-Object { $null -ne $_ -and $_.GetAttribute('name',$ns) -eq 'android.intent.category.LAUNCHER' })
+    return $actions.Count -gt 0 -and $categories.Count -gt 0
+}
+foreach($filter in @($activity.'intent-filter' | Where-Object { $null -ne $_ })){
+    if(Test-LauncherFilter $filter){
+        if(@($filter.action).Count -ne 1 -or @($filter.category).Count -ne 1 -or $filter.data){
+            throw 'A custom mixed launcher/deep link intent-filter requires manual review; no manifest changes saved.'
+        }
+        [void]$activity.RemoveChild($filter)
+    }
+}
+# Do not remove another app entry point. Fail closed on unexpected launchers.
+foreach($other in @($android.activity)+@($android.'activity-alias')){
+    if($null -eq $other -or $other -eq $activity){continue}
+    $name=$other.GetAttribute('name',$ns)
+    if($name -match '^\.(LauncherDefault|LauncherErpDashboard|LauncherSmartBuildings|LauncherErpNetwork)$'){continue}
+    foreach($filter in @($other.'intent-filter' | Where-Object { $null -ne $_ })){
+        if(Test-LauncherFilter $filter){throw "Unexpected additional launcher component: $name"}
+    }
+}
+# Recreate only our four known XML nodes so reruns are deterministic.
+foreach($entry in $launcherAliases.GetEnumerator()){
+    $name='.'+$entry.Key
+    foreach($existing in @($android.'activity-alias' | Where-Object { $null -ne $_ -and $_.GetAttribute('name',$ns) -eq $name })){
+        [void]$android.RemoveChild($existing)
+    }
+    $alias=$xml.CreateElement('activity-alias')
+    [void]$alias.SetAttribute('name',$ns,$name)
+    [void]$alias.SetAttribute('targetActivity',$ns,$targetActivity)
+    [void]$alias.SetAttribute('label',$ns,'Smart ERP')
+    [void]$alias.SetAttribute('icon',$ns,"@mipmap/$($entry.Value)")
+    [void]$alias.SetAttribute('roundIcon',$ns,"@mipmap/$($entry.Value)_round")
+    [void]$alias.SetAttribute('exported',$ns,'true')
+    [void]$alias.SetAttribute('enabled',$ns, $(if($entry.Key -eq 'LauncherDefault'){'true'}else{'false'}))
+    $filter=$xml.CreateElement('intent-filter')
+    $action=$xml.CreateElement('action');[void]$action.SetAttribute('name',$ns,'android.intent.action.MAIN')
+    $category=$xml.CreateElement('category');[void]$category.SetAttribute('name',$ns,'android.intent.category.LAUNCHER')
+    [void]$filter.AppendChild($action);[void]$filter.AppendChild($category)
+    [void]$alias.AppendChild($filter)
+    [void]$android.AppendChild($alias)
+}
+# Add a method channel without overwriting an existing custom activity class.
+$kotlinDir=Join-Path $root 'android\app\src\main\kotlin\com\bluemarketing\bluemarketing_employee'
+$activityPath=Join-Path $kotlinDir 'MainActivity.kt'
+$templatePath=Join-Path $root 'tools\android\EmployeeLauncherBranding.kt'
+if (!(Test-Path $activityPath) -or !(Test-Path $templatePath)){throw 'Expected MainActivity.kt and launcher bridge template missing.'}
+$activityText=Get-Content $activityPath -Raw
+if ($activityText -notmatch '(?m)^\s*package\s+com\.bluemarketing\.bluemarketing_employee\s*$'){throw 'Unexpected MainActivity Kotlin package.'}
+$bridgeCall='EmployeeLauncherBranding(applicationContext).attach(flutterEngine)'
+if(!$activityText.Contains($bridgeCall)){
+    if($activityText -match '\bconfigureFlutterEngine\s*\('){
+        $superCall='super.configureFlutterEngine(flutterEngine)'
+        if(!$activityText.Contains($superCall)){throw 'Custom configureFlutterEngine requires manual launcher bridge integration.'}
+        $activityText=$activityText.Replace($superCall,($superCall+[Environment]::NewLine+'        '+$bridgeCall))
+    }else{
+        $activityPattern='(?s)(class\s+MainActivity\s*:\s*Flutter(?:Fragment)?Activity\(\))\s*(?:\{\s*\})?\s*$'
+        if($activityText -notmatch $activityPattern){throw 'Custom MainActivity body requires manual configureFlutterEngine integration.'}
+        $method=@'
+ {
+    override fun configureFlutterEngine(flutterEngine: io.flutter.embedding.engine.FlutterEngine) {
+        super.configureFlutterEngine(flutterEngine)
+        EmployeeLauncherBranding(applicationContext).attach(flutterEngine)
+    }
+}
+'@
+        $activityText=[regex]::Replace($activityText,$activityPattern,('$1'+$method))
+    }
+}
 # Copy only the approved launcher resource filenames; do not replace other native files.
 $launcherRes=Join-Path $root 'assets\android_launcher\res'
 if (!(Test-Path (Join-Path $launcherRes 'mipmap-anydpi-v26\ic_launcher.xml'))) { throw 'Approved launcher icon resources missing. Pull the current Git branch first.' }
 $targetRes=Join-Path $root 'android\app\src\main\res'
+# Validate the complete set before copying any resource.
+$allowedNames=@('sde_launcher.xml','sde_launcher_variants.xml')
+foreach($base in $launcherAliases.Values){
+    $allowedNames+=@("$base.png","${base}_round.png","${base}_foreground.png","$base.xml","${base}_round.xml")
+    foreach($density in @('mdpi','hdpi','xhdpi','xxhdpi','xxxhdpi')){
+        foreach($name in @("$base.png","${base}_round.png","${base}_foreground.png")){
+            if(!(Test-Path (Join-Path $launcherRes "mipmap-$density\$name"))){throw "Missing bundled icon: mipmap-$density/$name"}
+        }
+    }
+    foreach($name in @("$base.xml","${base}_round.xml")){
+        if(!(Test-Path (Join-Path $launcherRes "mipmap-anydpi-v26\$name"))){throw "Missing adaptive bundled icon: $name"}
+    }
+}
+foreach($resource in Get-ChildItem $launcherRes -Recurse -File){
+    if($resource.Name -notin $allowedNames){throw "Unexpected launcher resource: $($resource.Name)"}
+}
 foreach ($dir in Get-ChildItem $launcherRes -Directory) {
     $to=Join-Path $targetRes $dir.Name
     New-Item -Path $to -ItemType Directory -Force | Out-Null
     foreach ($resource in Get-ChildItem $dir.FullName -File) {
-        if ($resource.Name -notin @('ic_launcher.png','ic_launcher_round.png','ic_launcher_foreground.png','ic_launcher.xml','ic_launcher_round.xml','sde_launcher.xml')) {
-            throw "Unexpected launcher resource: $($resource.Name)"
-        }
         Copy-Item -LiteralPath $resource.FullName -Destination (Join-Path $to $resource.Name) -Force
     }
 }
@@ -123,6 +218,8 @@ New-Item -ItemType Directory -Path $raw -Force | Out-Null
 [System.IO.File]::WriteAllText((Join-Path $raw 'sde_notification_keep.xml'),'<resources xmlns:tools="http://schemas.android.com/tools" tools:keep="@drawable/ic_sde_notification" />',$utf8)
 [System.IO.File]::WriteAllText($app,$gradle,$utf8)
 if($EnableFirebase){[System.IO.File]::WriteAllText($settings,$settingsText,$utf8)}
+[System.IO.File]::WriteAllText($activityPath,$activityText,$utf8)
+Copy-Item -LiteralPath $templatePath -Destination (Join-Path $kotlinDir 'EmployeeLauncherBranding.kt') -Force
 $xml.Save($manifest)
-Write-Host 'Smart ERP launcher icon/label and Smart Developer ERP notification channel/permission configured. Existing application ID and JDK unchanged.'
+Write-Host 'Smart ERP bundled launcher aliases/label and Smart Developer ERP notification channel/permission configured. Existing application ID and JDK unchanged.'
 if($EnableFirebase){Write-Host 'Firebase Google Services Gradle plugin configured for the matching Android application.'}

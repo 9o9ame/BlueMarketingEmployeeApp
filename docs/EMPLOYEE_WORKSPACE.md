@@ -34,6 +34,10 @@ flutter run -d <flutter-device-id> --dart-define=API_BASE_URL=https://staging.bl
 
 Enter the pairing code when prompted. Press **r** (hot reload), **R** (hot restart), or **q** (stop). Native/manifest/dependency changes need full stop and rebuild.
 
+## Server-controlled Android launcher icon
+
+Super Admin can choose the global app launcher icon in the web branding settings. The four bundled choices are the original Smart ERP S/buildings icon (default), ERP Dashboard, Smart Buildings, and ERP Network. The Android app reads GET /api/v1/mobile/app-branding without a user session at cold start, on resume and every two minutes while open. Invalid/missing/offline settings retain the last Android launcher icon. Users need one update to an APK with the four variants; subsequent switches do not require an APK update, reinstall, restart or login. The device must open/resume the app or keep it foregrounded long enough to fetch the setting; a force-stopped/terminated app does not poll. All variants use the same Smart ERP launcher label, package ID and real MainActivity. The Android setup script validates the bundled legacy, round and adaptive density resources, preserves existing native settings, and adds four aliases with one enabled by default. API 33+ applies alias states atomically; older Android enables the replacement before disabling the previous alias. Android launchers control cache and pinned shortcut behavior, so the icon may update after returning home or reopening the app launcher; older pinned shortcuts may need to be re-added. The switch never intentionally signs out, changes the notification channel, disables the real activity or restarts the app. A physical-device acceptance test should verify launcher changes, login/session state and new notification taps on all selected icons.
+
 ## Machine attendance
 Employee attendance is read-only in the mobile app. The dashboard and monthly directory show actual machine-recorded in/out times, record status, counts and history. The employee cannot create a self-punch in the app, even against an outdated server response that exposes old self-punch flags.
 

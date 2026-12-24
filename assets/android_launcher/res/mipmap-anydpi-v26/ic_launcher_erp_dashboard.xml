@@ -1,0 +1,4 @@
+<adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
+    <background android:drawable="@color/sde_launcher_variant_background" />
+    <foreground android:drawable="@mipmap/ic_launcher_erp_dashboard_foreground" />
+</adaptive-icon>
