@@ -73,7 +73,9 @@ if ($EnableFirebase) {
 $ns='http://schemas.android.com/apk/res/android'
 $android=$xml.manifest.application
 if ($null -eq $android) { throw 'AndroidManifest.xml application node missing.' }
-[void]$android.SetAttribute('label',$ns,'Smart Developer ERP')
+[void]$android.SetAttribute('label',$ns,'Smart ERP')
+[void]$android.SetAttribute('icon',$ns,'@mipmap/ic_launcher')
+[void]$android.SetAttribute('roundIcon',$ns,'@mipmap/ic_launcher_round')
 foreach($permission in @('android.permission.POST_NOTIFICATIONS','android.permission.VIBRATE')){
     $existing=@($xml.manifest.'uses-permission' | Where-Object { $null -ne $_ -and $_.GetAttribute('name',$ns) -eq $permission })
     if ($existing.Count -eq 0){
@@ -88,6 +90,20 @@ foreach($item in @(
     $node=@($android.'meta-data' | Where-Object { $null -ne $_ -and $_.GetAttribute('name',$ns) -eq $item.Name }) | Select-Object -First 1
     if($null -eq $node){$node=$xml.CreateElement('meta-data');[void]$node.SetAttribute('name',$ns,$item.Name);[void]$android.AppendChild($node)}
     [void]$node.SetAttribute($item.Attribute,$ns,$item.Value)
+}
+# Copy only the approved launcher resource filenames; do not replace other native files.
+$launcherRes=Join-Path $root 'assets\android_launcher\res'
+if (!(Test-Path (Join-Path $launcherRes 'mipmap-anydpi-v26\ic_launcher.xml'))) { throw 'Approved launcher icon resources missing. Pull the current Git branch first.' }
+$targetRes=Join-Path $root 'android\app\src\main\res'
+foreach ($dir in Get-ChildItem $launcherRes -Directory) {
+    $to=Join-Path $targetRes $dir.Name
+    New-Item -Path $to -ItemType Directory -Force | Out-Null
+    foreach ($resource in Get-ChildItem $dir.FullName -File) {
+        if ($resource.Name -notin @('ic_launcher.png','ic_launcher_round.png','ic_launcher_foreground.png','ic_launcher.xml','ic_launcher_round.xml','sde_launcher.xml')) {
+            throw "Unexpected launcher resource: $($resource.Name)"
+        }
+        Copy-Item -LiteralPath $resource.FullName -Destination (Join-Path $to $resource.Name) -Force
+    }
 }
 # White silhouette drawable; Android tints the system notification icon.
 $drawable=Join-Path $root 'android\app\src\main\res\drawable'
@@ -108,5 +124,5 @@ New-Item -ItemType Directory -Path $raw -Force | Out-Null
 [System.IO.File]::WriteAllText($app,$gradle,$utf8)
 if($EnableFirebase){[System.IO.File]::WriteAllText($settings,$settingsText,$utf8)}
 $xml.Save($manifest)
-Write-Host 'Smart Developer ERP Android notification channel/icon/permission and desugaring configured. Existing application ID and JDK unchanged.'
+Write-Host 'Smart ERP launcher icon/label and Smart Developer ERP notification channel/permission configured. Existing application ID and JDK unchanged.'
 if($EnableFirebase){Write-Host 'Firebase Google Services Gradle plugin configured for the matching Android application.'}
