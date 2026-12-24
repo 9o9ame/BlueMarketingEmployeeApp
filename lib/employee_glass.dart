@@ -306,15 +306,19 @@ class EmployeeGlassLens extends StatelessWidget {
   );
 }
 
-/// Sculpted, asymmetric S-shaped edge. The existing Drawer still owns
-/// back/swipe/focus semantics; only its surface and active-item lens change.
+/// Sculpted asymmetric S-edge, animated with the navigator-owned drawer route.
 class EmployeeCurvedDrawer extends StatelessWidget {
-  const EmployeeCurvedDrawer({super.key, required this.child});
+  const EmployeeCurvedDrawer({
+    super.key,
+    required this.child,
+    this.progress = 1,
+  });
   final Widget child;
+  final double progress;
   @override
   Widget build(BuildContext context) {
     final rtl = Directionality.of(context) == TextDirection.rtl;
-    final clip = _DrawerCurve(rtl);
+    final clip = _DrawerCurve(rtl, progress.clamp(0.0, 1.0));
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 8),
       child: PhysicalShape(
@@ -357,18 +361,20 @@ class EmployeeCurvedDrawer extends StatelessWidget {
 }
 
 class _DrawerCurve extends CustomClipper<Path> {
-  const _DrawerCurve(this.rtl);
+  const _DrawerCurve(this.rtl, this.progress);
   final bool rtl;
+  final double progress;
   @override
   Path getClip(Size s) {
     final w = s.width, h = s.height;
+    double edge(double fraction) => w * (1 - (1 - fraction) * progress);
     final path = Path()
       ..moveTo(0, 0)
-      ..lineTo(w * .76, 0)
-      ..cubicTo(w * .94, 0, w, h * .065, w * .96, h * .17)
-      ..cubicTo(w * .93, h * .30, w * .79, h * .33, w * .84, h * .46)
-      ..cubicTo(w * .89, h * .60, w * .99, h * .66, w * .98, h * .79)
-      ..cubicTo(w * .97, h * .92, w * .89, h, w * .72, h)
+      ..lineTo(edge(.76), 0)
+      ..cubicTo(edge(.94), 0, w, h * .065, edge(.96), h * .17)
+      ..cubicTo(edge(.93), h * .30, edge(.79), h * .33, edge(.84), h * .46)
+      ..cubicTo(edge(.89), h * .60, edge(.99), h * .66, edge(.98), h * .79)
+      ..cubicTo(edge(.97), h * .92, edge(.89), h, edge(.72), h)
       ..lineTo(0, h)
       ..close();
     if (!rtl) return path;
@@ -381,7 +387,8 @@ class _DrawerCurve extends CustomClipper<Path> {
   }
 
   @override
-  bool shouldReclip(_DrawerCurve oldClipper) => oldClipper.rtl != rtl;
+  bool shouldReclip(_DrawerCurve oldClipper) =>
+      oldClipper.rtl != rtl || oldClipper.progress != progress;
 }
 
 class _DrawerRim extends CustomPainter {
@@ -417,5 +424,40 @@ class _DrawerRim extends CustomPainter {
 
   @override
   bool shouldRepaint(_DrawerRim oldDelegate) =>
-      oldDelegate.curve.rtl != curve.rtl;
+      oldDelegate.curve.rtl != curve.rtl ||
+      oldDelegate.curve.progress != curve.progress;
+}
+
+/// Closing swipe is an explicit navigation action on the clipped glass pane;
+/// system back and modal barrier remain owned by Navigator's dialog route.
+class EmployeeDrawerSwipe extends StatefulWidget {
+  const EmployeeDrawerSwipe({
+    super.key,
+    required this.child,
+    required this.onDismiss,
+  });
+  final Widget child;
+  final VoidCallback onDismiss;
+  @override
+  State<EmployeeDrawerSwipe> createState() => _EmployeeDrawerSwipeState();
+}
+
+class _EmployeeDrawerSwipeState extends State<EmployeeDrawerSwipe> {
+  double dx = 0;
+  @override
+  Widget build(BuildContext context) {
+    final sign = Directionality.of(context) == TextDirection.rtl ? 1 : -1;
+    return GestureDetector(
+      behavior: HitTestBehavior.translucent,
+      onHorizontalDragStart: (_) => dx = 0,
+      onHorizontalDragUpdate: (d) => dx += d.delta.dx,
+      onHorizontalDragEnd: (d) {
+        if (dx * sign > 52 || (d.primaryVelocity ?? 0) * sign > 380)
+          widget.onDismiss();
+        dx = 0;
+      },
+      onHorizontalDragCancel: () => dx = 0,
+      child: widget.child,
+    );
+  }
 }

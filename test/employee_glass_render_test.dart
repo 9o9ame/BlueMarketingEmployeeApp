@@ -179,7 +179,16 @@ void main() {
     expect(find.text('My Leads'), findsOneWidget);
     expect(tester.takeException(), isNull);
     await snap('drawer');
-    await tester.tap(find.byTooltip('Close menu'));
+    expect(find.byTooltip('Close menu'), findsNothing);
+    final nameText = tester.widget<Text>(
+      find.byKey(const ValueKey('drawer-full-name')),
+    );
+    final brandText = tester.widget<Text>(
+      find.byKey(const ValueKey('drawer-app-name')),
+    );
+    expect(nameText.maxLines, 1);
+    expect(brandText.maxLines, 1);
+    await tester.tapAt(const Offset(388, 420));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Tasks'));
     await tester.pumpAndSettle();

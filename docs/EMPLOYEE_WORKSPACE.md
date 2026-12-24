@@ -91,3 +91,43 @@ Run Laravel `php artisan optimize:clear`, `php artisan config:cache` and `php ar
 - Notifications: web assignment produces a priority-aware native heads-up/tray alert with the authenticated title, concise description and sound (within 25 seconds without FCM, or promptly on FCM), Pusher/FCM duplicates do not re-alert, login does not flood previous unread rows, tap is authenticated, sign out clears tray, background and terminated after Firebase setup.
 - Shared confirmation, toast, validation red border/shake, device feedback, animation and loading/duplicate submission guards.
 - Existing More modules: stock, labour, reports, approvals. Test authorized submissions only on staging.
+
+## Own profile and supervised project views
+
+Settings edits **the signed-in account only**, never the employee selected in
+the directory. Name/photo use authenticated multipart POST `profile` with
+`name` and optional `avatar` (JPG/PNG/WebP, ≤2 MB). Email is read-only. The
+profile response updates all visible names/avatars; only the authorized,
+same-HTTPS-origin `profile/avatar` route receives bearer authentication. The
+avatar cache is in the current API client/session and invalidated on edits,
+session switch and logout; no external avatar URL receives the bearer.
+
+Password change uses POST `profile/password` with current password, new
+password and confirmation. Changing it leaves the current bearer intact and
+revokes other mobile sessions on the server. Before submitting, the old
+credential of this account alone is removed from its device biometric vault,
+so even an interrupted request cannot reuse an outdated password; other
+remembered account credentials are unchanged. The user can opt in again at
+their next password login with existing biometric consent. No password is
+displayed or saved in plaintext, and local form values are disposed.
+
+Only literal server-issued `supervision.tasks/attendance/crm: true` enables
+the corresponding admin employee views, and `can_switch_project` determines
+the authorized project switcher. GET `employees?project_id=...` returns the
+server-authorized directory with search and pagination. The selected
+`employee_id` is sent only on authorized GET dashboard, tasks, task summary
+and detail, employee attendance and CRM list/summary/detail/history calls.
+Where supervision is not available the module remains personal; while an
+individual employee is selected, unauthorized modules are hidden/disabled.
+The all-project attendance view uses the server's real aggregate and
+employee-named history, not individual machine check-in/out or calendar
+claims. Mutation endpoints never send the selected employee ID: permissions and
+real-user identity are enforced on the server. Project or employee scope
+switch resets list/summary/detail cache identity, and an older pending response
+cannot render under the new filter. Notification inbox remains the signed-in
+user's own authorized records. No extra database table or native dependency.
+
+Drawer now uses a Navigator-owned, dismissible glass route (480 ms open and
+close with shape morph and stagger) and supports barrier tap, swipe-to-close,
+Android back, and reduced motion. Name and Smart Developer ERP each occupy
+one line with a full-name tooltip/ellipsis if necessary; the X is removed.

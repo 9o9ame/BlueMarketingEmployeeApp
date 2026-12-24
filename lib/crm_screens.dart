@@ -5,6 +5,7 @@ import 'live_employee_app.dart';
 import 'premium_design.dart';
 import 'employee_feedback.dart';
 import 'employee_glass.dart';
+import 'employee_scope.dart';
 
 import 'package:url_launcher/url_launcher.dart';
 import 'package:file_picker/file_picker.dart';
@@ -40,6 +41,17 @@ Color _leadPriorityColor(dynamic value) {
   }
 }
 
+String displayLeadAssignees(Map<String, dynamic> lead) {
+  final names = listOf(lead['assigned_users'])
+      .map(objectOf)
+      .map((u) => u['name']?.toString() ?? '')
+      .where((n) => n.trim().isNotEmpty)
+      .toSet();
+  final single = objectOf(lead['assigned_user'])['name']?.toString();
+  if (names.isEmpty && single != null && single.isNotEmpty) names.add(single);
+  return names.join(', ');
+}
+
 String? validateMobile(String? text) {
   if (text == null || text.trim().isEmpty) {
     return null;
@@ -54,7 +66,11 @@ class CrmScreen extends StatefulWidget {
     required this.projectId,
     required this.permissions,
     this.embedded = false,
+    this.employeeId,
+    this.supervisory = false,
   });
+  final int? employeeId;
+  final bool supervisory;
   final ApiClient api;
   final int projectId;
   final Set<String> permissions;
@@ -76,6 +92,19 @@ class _CrmScreenState extends State<CrmScreen> {
   }
 
   @override
+  void didUpdateWidget(covariant CrmScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.projectId != widget.projectId ||
+        oldWidget.employeeId != widget.employeeId ||
+        oldWidget.supervisory != widget.supervisory) {
+      search.clear();
+      status = 'all';
+      scope = '';
+      load(reset: true);
+    }
+  }
+
+  @override
   void dispose() {
     search.dispose();
     super.dispose();
@@ -89,7 +118,10 @@ class _CrmScreenState extends State<CrmScreen> {
       'GET',
       'crm/leads',
       query: {
-        'project_id': widget.projectId.toString(),
+        ...employeeScopedQuery(
+          widget.projectId,
+          widget.supervisory ? widget.employeeId : null,
+        ),
         'page': page.toString(),
         'per_page': '20',
         'sort_by': 'follow_up',
@@ -120,20 +152,24 @@ class _CrmScreenState extends State<CrmScreen> {
     final body = Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        const Padding(
-          padding: EdgeInsets.fromLTRB(16, 12, 16, 0),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
           child: Text(
-            'My Leads',
-            style: TextStyle(
+            widget.supervisory ? 'Project Leads' : 'My Leads',
+            style: const TextStyle(
               fontSize: 25,
               fontWeight: FontWeight.w900,
               color: BmColors.navy,
             ),
           ),
         ),
-        const Padding(
-          padding: EdgeInsets.symmetric(horizontal: 16),
-          child: Text('Manage and follow up your leads.'),
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 16),
+          child: Text(
+            widget.supervisory
+                ? 'View authorized project leads; actions use your own access.'
+                : 'Manage and follow up your leads.',
+          ),
         ),
         Padding(
           padding: const EdgeInsets.all(12),
@@ -256,6 +292,17 @@ class _CrmScreenState extends State<CrmScreen> {
                                         CrossAxisAlignment.start,
                                     children: [
                                       Text('${lead['phone_number'] ?? '—'}'),
+                                      if (widget.supervisory &&
+                                          displayLeadAssignees(lead).isNotEmpty)
+                                        Text(
+                                          'Assigned: ${displayLeadAssignees(lead)}',
+                                          maxLines: 2,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: const TextStyle(
+                                            fontWeight: FontWeight.w700,
+                                            color: BmColors.muted,
+                                          ),
+                                        ),
                                       Text(
                                         'Follow-up: ${displayDate(lead['follow_up'])}',
                                       ),
@@ -303,6 +350,9 @@ class _CrmScreenState extends State<CrmScreen> {
                                           api: widget.api,
                                           id: id,
                                           projectId: widget.projectId,
+                                          employeeId: widget.supervisory
+                                              ? widget.employeeId
+                                              : null,
                                           permissions: widget.permissions,
                                         ),
                                       ),
@@ -362,7 +412,9 @@ class _CrmScreenState extends State<CrmScreen> {
     return widget.embedded
         ? body
         : Scaffold(
-            appBar: AppBar(title: const Text('My Leads')),
+            appBar: AppBar(
+              title: Text(widget.supervisory ? 'Project Leads' : 'My Leads'),
+            ),
             body: body,
           );
   }
@@ -375,7 +427,9 @@ class LeadDetail extends StatefulWidget {
     required this.id,
     required this.projectId,
     required this.permissions,
+    this.employeeId,
   });
+  final int? employeeId;
   final ApiClient api;
   final int id;
   final int projectId;
@@ -396,7 +450,7 @@ class _LeadDetailState extends State<LeadDetail> {
     data = widget.api.call(
       'GET',
       'crm/leads/${widget.id}',
-      query: {'project_id': '${widget.projectId}'},
+      query: employeeScopedQuery(widget.projectId, widget.employeeId),
     );
     if (mounted) {
       setState(() {});
@@ -523,6 +577,8 @@ class _LeadDetailState extends State<LeadDetail> {
                     style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800),
                   ),
                   Text('Project: ${objectOf(lead['project'])['name'] ?? '—'}'),
+                  if (displayLeadAssignees(lead).isNotEmpty)
+                    Text('Assigned: ${displayLeadAssignees(lead)}'),
                   for (final entry in {
                     'crm_product': 'Requirement',
                     'city': 'Location',
@@ -602,6 +658,7 @@ class _LeadDetailState extends State<LeadDetail> {
               api: widget.api,
               id: widget.id,
               projectId: widget.projectId,
+              employeeId: widget.employeeId,
               key: ValueKey(snap.data),
             ),
           ],
@@ -637,7 +694,9 @@ class LeadHistoryContent extends StatefulWidget {
     required this.api,
     required this.id,
     this.projectId,
+    this.employeeId,
   });
+  final int? employeeId;
   final ApiClient api;
   final int id;
   final int? projectId;
@@ -659,7 +718,7 @@ class _LeadHistoryContentState extends State<LeadHistoryContent> {
       'crm/leads/${widget.id}/history',
       query: widget.projectId == null
           ? null
-          : {'project_id': '${widget.projectId}'},
+          : employeeScopedQuery(widget.projectId!, widget.employeeId),
     );
     if (mounted) setState(() {});
   }

@@ -8,6 +8,7 @@ import 'premium_design.dart';
 import 'employee_feedback.dart';
 import 'employee_task_clock.dart';
 import 'employee_glass.dart';
+import 'employee_scope.dart';
 
 String timerRequestKey() {
   final b = List<int>.generate(16, (_) => Random.secure().nextInt(256));
@@ -40,6 +41,7 @@ Widget taskRow(
   Map<String, dynamic> row,
   VoidCallback? tap, {
   bool showCounters = true,
+  bool showAssignee = false,
 }) {
   final status = row['display_status'] ?? row['status'];
   return BmSoftCard(
@@ -88,6 +90,15 @@ Widget taskRow(
                         fontSize: 12,
                       ),
                     ),
+                  if (showAssignee && row['assigned_to'] != null)
+                    Text(
+                      'Assigned to: ${row['assigned_to']}',
+                      style: const TextStyle(
+                        color: BmColors.muted,
+                        fontSize: 12,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
                   const SizedBox(height: 5),
                   Text(
                     'Due: ${displayDate(row['due_date'])}',
@@ -133,7 +144,11 @@ class EmployeeTasks extends StatefulWidget {
     required this.api,
     required this.projectId,
     this.embedded = false,
+    this.employeeId,
+    this.supervisory = false,
   });
+  final int? employeeId;
+  final bool supervisory;
   final ApiClient api;
   final int projectId;
   final bool embedded;
@@ -160,6 +175,19 @@ class _EmployeeTasksState extends State<EmployeeTasks>
   }
 
   @override
+  void didUpdateWidget(covariant EmployeeTasks oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.projectId != widget.projectId ||
+        oldWidget.employeeId != widget.employeeId ||
+        oldWidget.supervisory != widget.supervisory) {
+      search.clear();
+      status = '';
+      priority = '';
+      load(reset: true);
+    }
+  }
+
+  @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     search.dispose();
@@ -168,7 +196,10 @@ class _EmployeeTasksState extends State<EmployeeTasks>
 
   void load({bool reset = false}) {
     if (reset) page = 1;
-    final q = {'project_id': '${widget.projectId}'};
+    final q = employeeScopedQuery(
+      widget.projectId,
+      widget.supervisory ? widget.employeeId : null,
+    );
     data = widget.api.call(
       'GET',
       'tasks',
@@ -190,20 +221,24 @@ class _EmployeeTasksState extends State<EmployeeTasks>
     final body = Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        const Padding(
-          padding: EdgeInsets.fromLTRB(16, 12, 16, 0),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
           child: Text(
-            'My Tasks',
-            style: TextStyle(
+            widget.supervisory ? 'Project Tasks' : 'My Tasks',
+            style: const TextStyle(
               fontSize: 25,
               fontWeight: FontWeight.w900,
               color: BmColors.navy,
             ),
           ),
         ),
-        const Padding(
-          padding: EdgeInsets.symmetric(horizontal: 16),
-          child: Text('Manage and track your assigned tasks.'),
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 16),
+          child: Text(
+            widget.supervisory
+                ? 'View authorized employee tasks. Actions use your own permissions.'
+                : 'Manage and track your assigned tasks.',
+          ),
         ),
         Padding(
           padding: const EdgeInsets.all(12),
@@ -322,11 +357,15 @@ class _EmployeeTasksState extends State<EmployeeTasks>
                                       api: widget.api,
                                       projectId: widget.projectId,
                                       id: id,
+                                      employeeId: widget.supervisory
+                                          ? widget.employeeId
+                                          : null,
+                                      supervisory: widget.supervisory,
                                     ),
                                   ),
                                 );
                                 if (mounted) load();
-                              }),
+                              }, showAssignee: widget.supervisory),
                             ),
                         ],
                       ),
@@ -369,7 +408,9 @@ class _EmployeeTasksState extends State<EmployeeTasks>
     return widget.embedded
         ? body
         : Scaffold(
-            appBar: AppBar(title: const Text('My Tasks')),
+            appBar: AppBar(
+              title: Text(widget.supervisory ? 'Project Tasks' : 'My Tasks'),
+            ),
             body: body,
           );
   }
@@ -381,7 +422,11 @@ class EmployeeTaskDetail extends StatefulWidget {
     required this.api,
     required this.projectId,
     required this.id,
+    this.employeeId,
+    this.supervisory = false,
   });
+  final int? employeeId;
+  final bool supervisory;
   final ApiClient api;
   final int projectId, id;
   @override
@@ -393,6 +438,7 @@ class _EmployeeTaskDetailState extends State<EmployeeTaskDetail>
   late Future<Map<String, dynamic>> data;
   Map<String, dynamic>? row, retryBody;
   bool busy = false;
+  int _generation = 0;
   @override
   void initState() {
     super.initState();
@@ -406,20 +452,38 @@ class _EmployeeTaskDetailState extends State<EmployeeTaskDetail>
   }
 
   @override
+  void didUpdateWidget(covariant EmployeeTaskDetail oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.projectId != widget.projectId ||
+        oldWidget.employeeId != widget.employeeId ||
+        oldWidget.id != widget.id ||
+        oldWidget.supervisory != widget.supervisory) {
+      row = null;
+      retryBody = null;
+      busy = false;
+      load();
+    }
+  }
+
+  @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     super.dispose();
   }
 
   void load() {
+    final generation = ++_generation;
     data = widget.api
         .call(
           'GET',
           'tasks/${widget.id}',
-          query: {'project_id': '${widget.projectId}'},
+          query: employeeScopedQuery(
+            widget.projectId,
+            widget.supervisory ? widget.employeeId : null,
+          ),
         )
         .then((r) {
-          if (mounted)
+          if (mounted && generation == _generation)
             setState(() {
               row = objectOf(r['data']);
             });
@@ -458,6 +522,7 @@ class _EmployeeTaskDetailState extends State<EmployeeTaskDetail>
         ) ||
         !mounted)
       return;
+    ++_generation;
     setState(() => busy = true);
     final body = <String, dynamic>{
       'project_id': widget.projectId,

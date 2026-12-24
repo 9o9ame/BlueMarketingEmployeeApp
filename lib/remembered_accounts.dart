@@ -1,4 +1,5 @@
 import 'dart:convert';
+
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
 /// The email history is encrypted by flutter_secure_storage. A password is
@@ -43,8 +44,11 @@ class RememberedAccounts {
       if (decoded is! List) {
         return [];
       }
-      final values = decoded.whereType<String>().map(normalized)
-          .where((email) => email.isNotEmpty).toList();
+      final values = decoded
+          .whereType<String>()
+          .map(normalized)
+          .where((email) => email.isNotEmpty)
+          .toList();
       return values.toSet().take(10).toList();
     } catch (_) {
       return [];
@@ -76,6 +80,9 @@ class RememberedAccounts {
   /// Call ONLY after successful biometric verification.
   Future<String?> passwordAfterBiometric(String email) =>
       storage.read(key: credentialKey(email));
+
+  Future<void> clearPassword(String email) =>
+      storage.delete(key: credentialKey(email));
 
   Future<void> clearPasswords() async {
     for (final email in await list()) {

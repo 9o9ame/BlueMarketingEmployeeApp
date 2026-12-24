@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import 'employee_motion.dart';
 import 'employee_glass.dart';
+import 'employee_scope.dart';
 import 'live_employee_app.dart';
 import 'premium_design.dart';
 import 'employee_feedback.dart';
@@ -13,7 +14,12 @@ class EmployeeAttendance extends StatefulWidget {
     required this.api,
     required this.projectId,
     this.embedded = false,
+    this.employeeId,
+    this.supervisory = false,
   });
+  final int? employeeId;
+  final bool supervisory;
+  bool get aggregate => supervisory && employeeId == null;
   final ApiClient api;
   final int projectId;
   final bool embedded;
@@ -31,8 +37,23 @@ class _EmployeeAttendanceState extends State<EmployeeAttendance> {
     load();
   }
 
+  @override
+  void didUpdateWidget(covariant EmployeeAttendance oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.projectId != widget.projectId ||
+        oldWidget.employeeId != widget.employeeId ||
+        oldWidget.supervisory != widget.supervisory) {
+      month = DateTime.now().toUtc().add(const Duration(hours: 5));
+      page = 1;
+      load();
+    }
+  }
+
   void load() {
-    final p = {'project_id': '${widget.projectId}'};
+    final p = employeeScopedQuery(
+      widget.projectId,
+      widget.supervisory ? widget.employeeId : null,
+    );
     final bounds = {
       ...p,
       'date_from': isoDate(DateTime(month.year, month.month, 1)),
@@ -168,6 +189,11 @@ class _EmployeeAttendanceState extends State<EmployeeAttendance> {
                             const Text(
                               'Attendance recorded in another project.',
                             )
+                          else if (info['status'] == 'project_summary')
+                            Text(
+                              'Recorded employees: ${info['recorded_employees'] ?? '—'} · Open: ${info['open_punches'] ?? '—'} · Completed: ${info['completed_punches'] ?? '—'}',
+                              style: const TextStyle(fontSize: 12),
+                            )
                           else
                             Text(
                               'In: ${displayDate(info['check_in_time'])}\nOut: ${displayDate(info['check_out_time'])}',
@@ -205,12 +231,13 @@ class _EmployeeAttendanceState extends State<EmployeeAttendance> {
                 ],
               ),
               const SizedBox(height: 14),
-              _AttendanceCalendar(
-                month: month,
-                rows: rows,
-                today: now,
-                completePage: last == 1,
-              ),
+              if (!widget.aggregate)
+                _AttendanceCalendar(
+                  month: month,
+                  rows: rows,
+                  today: now,
+                  completePage: last == 1,
+                ),
               const SizedBox(height: 10),
               const EmployeeGlassPanel(
                 radius: 18,
@@ -251,7 +278,9 @@ class _EmployeeAttendanceState extends State<EmployeeAttendance> {
                         color: BmColors.blue,
                       ),
                       title: Text(
-                        displayDate(row['date']),
+                        widget.supervisory && row['employee_name'] != null
+                            ? '${row['employee_name']} · ${displayDate(row['date'])}'
+                            : displayDate(row['date']),
                         style: const TextStyle(fontWeight: FontWeight.w800),
                       ),
                       subtitle: Text(
@@ -449,6 +478,8 @@ class _AttendanceCalendar extends StatelessWidget {
 /// Read-only presentation: the API's historical self-punch flags are ignored.
 String attendanceMachineStatus(dynamic status) {
   switch (status) {
+    case 'project_summary':
+      return 'Project attendance today';
     case 'not_checked_in':
       return 'No attendance recorded';
     case 'checked_in':

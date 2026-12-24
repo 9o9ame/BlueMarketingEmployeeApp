@@ -9,6 +9,8 @@ import 'api_diagnostics_screen.dart';
 import 'employee_feedback.dart';
 import 'employee_motion.dart';
 import 'employee_glass.dart';
+import 'employee_scope.dart';
+import 'employee_profile.dart';
 import 'employee_tasks.dart';
 import 'employee_attendance.dart';
 import 'employee_inbox_sync.dart';
@@ -255,7 +257,11 @@ class BmDashboard extends StatefulWidget {
     required this.onLogout,
     required this.biometricsEnabled,
     required this.onBiometricsChanged,
+    this.onProfileChanged,
+    this.onPasswordChanged,
   });
+  final ProfileSave? onProfileChanged;
+  final PasswordSave? onPasswordChanged;
   final ApiClient api;
   final Map<String, dynamic> profile;
   final int? projectId;
@@ -271,7 +277,307 @@ class BmDashboard extends StatefulWidget {
 }
 
 class _BmDashboardState extends State<BmDashboard> with WidgetsBindingObserver {
-  final shell = GlobalKey<ScaffoldState>();
+  int? employeeId;
+  String employeeName = EmployeeDirectoryChoice.all.name;
+  int _scopeGeneration = 0;
+  bool _menuOpen = false, _employeePickerOpen = false;
+  EmployeeSupervision get supervision =>
+      EmployeeSupervision.fromProfile(widget.profile);
+  bool get filtered => supervision.any && employeeId != null;
+  int? get tasksEmployee => supervision.tasks ? employeeId : null;
+  int? get crmEmployee => supervision.crm ? employeeId : null;
+  int? get attendanceEmployee => supervision.attendance ? employeeId : null;
+  bool get canScopeTasks => canTasks && (!filtered || supervision.tasks);
+  bool get canScopeLeads => canLeads && (!filtered || supervision.crm);
+  bool get canScopeAttendance => !filtered || supervision.attendance;
+  String get taskLabel => supervision.tasks ? 'Project Tasks' : 'My Tasks';
+  String get leadLabel => supervision.crm ? 'Project Leads' : 'My Leads';
+  String get scopeKey =>
+      '${widget.projectId}:$employeeId:${supervision.signature}:$_scopeGeneration';
+
+  Future<void> chooseEmployee() async {
+    final project = widget.projectId;
+    if (project == null || !supervision.any || _employeePickerOpen) return;
+    final generation = _scopeGeneration;
+    _employeePickerOpen = true;
+    EmployeeDirectoryChoice? choice;
+    try {
+      choice = await showModalBottomSheet<EmployeeDirectoryChoice>(
+        context: context,
+        isScrollControlled: true,
+        backgroundColor: Colors.transparent,
+        builder: (ctx) => FractionallySizedBox(
+          heightFactor: .87,
+          child: EmployeeDirectoryPicker(
+            api: widget.api,
+            projectId: project,
+            selectedId: employeeId,
+          ),
+        ),
+      );
+    } finally {
+      _employeePickerOpen = false;
+    }
+    if (!mounted ||
+        choice == null ||
+        project != widget.projectId ||
+        generation != _scopeGeneration ||
+        !supervision.any)
+      return;
+    if (employeeId == choice.id) return;
+    setState(() {
+      employeeId = choice!.id;
+      employeeName = choice.name;
+      _scopeGeneration++;
+      if (tab == 1 && !canScopeTasks ||
+          tab == 2 && !canScopeAttendance ||
+          tab == 3 && !canScopeLeads)
+        tab = 0;
+    });
+    reload();
+  }
+
+  Future<void> _openMenu() async {
+    if (_menuOpen || !mounted) return;
+    _menuOpen = true;
+    final navigator = Navigator.of(context);
+    final rtl = Directionality.of(context) == TextDirection.rtl;
+    final duration = EmployeeMotion.duration(
+      context,
+      const Duration(milliseconds: 480),
+    );
+    final route = RawDialogRoute<VoidCallback>(
+      barrierDismissible: true,
+      barrierLabel: MaterialLocalizations.of(context).modalBarrierDismissLabel,
+      barrierColor: const Color(0x350D315E),
+      transitionDuration: duration,
+      pageBuilder: (dialog, animation, secondary) {
+        return Align(
+          alignment: rtl ? Alignment.centerRight : Alignment.centerLeft,
+          child: SizedBox(
+            width:
+                MediaQuery.sizeOf(dialog).width.clamp(0, 420).toDouble() * .90,
+            height: double.infinity,
+            child: AnimatedBuilder(
+              animation: animation,
+              child: Material(
+                type: MaterialType.transparency,
+                child: EmployeeDrawerSwipe(
+                  onDismiss: () => Navigator.pop(dialog),
+                  child: _menuContent(dialog),
+                ),
+              ),
+              builder: (_, child) => EmployeeCurvedDrawer(
+                progress: EmployeeMotion.reduced(dialog)
+                    ? 1
+                    : Curves.easeInOutCubic.transform(animation.value),
+                child: child!,
+              ),
+            ),
+          ),
+        );
+      },
+      transitionBuilder: (ctx, animation, secondary, child) =>
+          EmployeeMotion.reduced(ctx)
+          ? child
+          : SlideTransition(
+              position:
+                  Tween<Offset>(
+                    begin: Offset(rtl ? 1 : -1, 0),
+                    end: Offset.zero,
+                  ).animate(
+                    CurvedAnimation(
+                      parent: animation,
+                      curve: Curves.easeOutCubic,
+                      reverseCurve: Curves.easeInCubic,
+                    ),
+                  ),
+              child: child,
+            ),
+    );
+    VoidCallback? selected;
+    try {
+      selected = await navigator.push(route);
+      await route.completed;
+    } finally {
+      _menuOpen = false;
+    }
+    if (mounted) {
+      selected?.call();
+      if (selected == null) _maybeOpenPush();
+    }
+  }
+
+  Widget _menuContent(BuildContext dialog) {
+    final user = objectOf(widget.profile['user']),
+        name = user['name']?.toString() ?? 'Employee';
+    void choose(VoidCallback action) => Navigator.pop(dialog, action);
+    Widget tile(
+      IconData icon,
+      String label,
+      VoidCallback action, {
+      bool selected = false,
+      Color? color,
+    }) => ListTile(
+      leading: Icon(icon, color: color),
+      title: Text(label),
+      selected: selected,
+      selectedTileColor: Colors.transparent,
+      selectedColor: Colors.white,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(13)),
+      onTap: () => choose(action),
+    );
+    final entries = <Widget>[
+      tile(
+        Icons.home_outlined,
+        'Dashboard',
+        () => select(0),
+        selected: tab == 0,
+      ),
+      if (canScopeTasks)
+        tile(
+          Icons.assignment_outlined,
+          taskLabel,
+          () => select(1),
+          selected: tab == 1,
+        ),
+      if (canScopeAttendance)
+        tile(
+          Icons.access_time,
+          'Attendance',
+          () => select(2),
+          selected: tab == 2,
+        ),
+      if (canScopeLeads)
+        tile(
+          Icons.people_outline,
+          leadLabel,
+          () => select(3),
+          selected: tab == 3,
+        ),
+      tile(Icons.notifications_none, 'Notifications', notifications),
+      for (final item in widget.modules.where((m) => m.route != 'crm/leads'))
+        if (item.route != 'crm/summary' || !filtered || supervision.crm)
+          tile(item.icon, item.title, () => _openModule(item)),
+      const Divider(),
+      tile(
+        Icons.fact_check_outlined,
+        'API Diagnostics',
+        () => Navigator.push(
+          context,
+          BmSlideRoute<void>(
+            page: ApiDiagnosticsScreen(
+              api: widget.api,
+              projectId: widget.projectId,
+            ),
+          ),
+        ),
+      ),
+      tile(Icons.settings_outlined, 'Settings', settings),
+      if (!loggingOut) tile(Icons.logout, 'Logout', logout, color: Colors.red),
+    ];
+    return Semantics(
+      scopesRoute: true,
+      explicitChildNodes: true,
+      namesRoute: true,
+      label: 'Navigation menu',
+      child: Column(
+        children: [
+          Container(
+            margin: const EdgeInsets.fromLTRB(8, 9, 8, 12),
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 13),
+            decoration: EmployeeGlass.surface(radius: 21, strong: true),
+            child: Row(
+              children: [
+                EmployeeAvatar(api: widget.api, user: user, size: 42),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Tooltip(
+                        message: name,
+                        child: Text(
+                          name,
+                          key: const ValueKey('drawer-full-name'),
+                          maxLines: 1,
+                          softWrap: false,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            color: BmColors.navy,
+                            fontWeight: FontWeight.w900,
+                            fontSize: 16,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(height: 4),
+                      const FittedBox(
+                        fit: BoxFit.scaleDown,
+                        alignment: Alignment.centerLeft,
+                        child: Text(
+                          employeeBrand,
+                          key: ValueKey('drawer-app-name'),
+                          maxLines: 1,
+                          softWrap: false,
+                          style: TextStyle(
+                            color: BmColors.muted,
+                            fontSize: 14,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+          Expanded(
+            child: ListView(
+              padding: const EdgeInsets.fromLTRB(4, 0, 6, 8),
+              children: entries.indexed
+                  .map(
+                    (entry) => EmployeeMenuEntrance(
+                      index: entry.$1,
+                      child:
+                          entry.$2 is ListTile &&
+                              (entry.$2 as ListTile).selected
+                          ? EmployeeGlassLens(radius: 25, child: entry.$2)
+                          : entry.$2,
+                    ),
+                  )
+                  .toList(),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  void _openModule(ModuleLink module) {
+    if (module.route == 'crm/leads') {
+      select(3);
+      return;
+    }
+    if (module.route == 'crm/summary' && widget.projectId != null) {
+      Navigator.push(
+        context,
+        BmSlideRoute<void>(
+          page: DataScreen(
+            api: widget.api,
+            title: module.title,
+            path: module.route,
+            projectId: widget.projectId,
+            employeeId: crmEmployee,
+          ),
+        ),
+      );
+      return;
+    }
+    widget.onModule(module);
+  }
+
   Future<Map<String, dynamic>>? summary, today, upcoming, leads;
   late final inbox = EmployeeInboxSync(widget.api, onBanner: _showBanner);
   final alerts = EmployeeNativeAlerts.instance;
@@ -327,8 +633,11 @@ class _BmDashboardState extends State<BmDashboard> with WidgetsBindingObserver {
       listOf(widget.profile['role_names'])
           .any((r) => ['superadmin', 'super-admin'].contains('$r'));
   bool get canTasks =>
-      permissions.contains('read employee task') || isSuperadmin;
-  bool get canLeads => widget.modules.any((m) => m.route == 'crm/leads');
+      supervision.tasks ||
+      permissions.contains('read employee task') ||
+      isSuperadmin;
+  bool get canLeads =>
+      supervision.crm || widget.modules.any((m) => m.route == 'crm/leads');
   Set<String> get crmPermissions => isSuperadmin
       ? {...permissions, 'create lead', 'update lead', 'create calllog'}
       : permissions;
@@ -396,8 +705,15 @@ class _BmDashboardState extends State<BmDashboard> with WidgetsBindingObserver {
   @override
   void didUpdateWidget(covariant BmDashboard old) {
     super.didUpdateWidget(old);
-    if (old.projectId != widget.projectId || old.profile != widget.profile) {
+    if (old.projectId != widget.projectId ||
+        EmployeeSupervision.fromProfile(old.profile).signature !=
+            supervision.signature ||
+        objectOf(old.profile['user'])['id'] !=
+            objectOf(widget.profile['user'])['id']) {
       tab = 0;
+      employeeId = null;
+      employeeName = EmployeeDirectoryChoice.all.name;
+      _scopeGeneration++;
       _clearBanner();
       reload();
       _activateAlerts();
@@ -428,7 +744,12 @@ class _BmDashboardState extends State<BmDashboard> with WidgetsBindingObserver {
   }
 
   Future<void> _maybeOpenPush() async {
-    if (!mounted || !resumed || pushNavigating || widget.projectId == null)
+    if (!mounted ||
+        !resumed ||
+        pushNavigating ||
+        _menuOpen ||
+        _employeePickerOpen ||
+        widget.projectId == null)
       return;
     final pending = EmployeePushBridge.pendingTap;
     if (pendingNotification == null &&
@@ -479,21 +800,36 @@ class _BmDashboardState extends State<BmDashboard> with WidgetsBindingObserver {
       leads = null;
       return;
     }
-    final q = {'project_id': '${widget.projectId}'};
+    final project = widget.projectId!;
+    final q = employeeScopedQuery(project, supervision.any ? employeeId : null);
     summary = widget.api.call('GET', 'dashboard', query: q);
-    today = widget.api.call('GET', 'attendance/staff/today', query: q);
-    upcoming = canTasks
+    today = canScopeAttendance
+        ? widget.api.call(
+            'GET',
+            'attendance/staff/today',
+            query: employeeScopedQuery(project, attendanceEmployee),
+          )
+        : null;
+    upcoming = canScopeTasks
         ? widget.api.call(
             'GET',
             'tasks',
-            query: {...q, 'status': 'due_today', 'per_page': '3'},
+            query: {
+              ...employeeScopedQuery(project, tasksEmployee),
+              'status': 'due_today',
+              'per_page': '3',
+            },
           )
         : null;
-    leads = canLeads
+    leads = canScopeLeads
         ? widget.api.call(
             'GET',
             'crm/leads',
-            query: {...q, 'follow_up_scope': 'due_today', 'per_page': '3'},
+            query: {
+              ...employeeScopedQuery(project, crmEmployee),
+              'follow_up_scope': 'due_today',
+              'per_page': '3',
+            },
           )
         : null;
     for (final future in [
@@ -514,6 +850,9 @@ class _BmDashboardState extends State<BmDashboard> with WidgetsBindingObserver {
         enabled: widget.biometricsEnabled,
         onChanged: widget.onBiometricsChanged,
         profile: objectOf(widget.profile['user']),
+        api: widget.api,
+        onProfileChanged: widget.onProfileChanged,
+        onPasswordChanged: widget.onPasswordChanged,
         onSignOut: logout,
         projectName: listOf(widget.profile['projects'])
             .map(objectOf)
@@ -570,10 +909,13 @@ class _BmDashboardState extends State<BmDashboard> with WidgetsBindingObserver {
 
   void select(int index) {
     if (index == 4) {
-      shell.currentState?.openDrawer();
+      _openMenu();
       return;
     }
-    if (index == 1 && !canTasks || index == 3 && !canLeads) return;
+    if (index == 1 && !canScopeTasks ||
+        index == 2 && !canScopeAttendance ||
+        index == 3 && !canScopeLeads)
+      return;
     if (widget.projectId == null && index != 0) {
       EmployeeFeedback.failure(context, 'Select a project first.');
       return;
@@ -665,7 +1007,9 @@ class _BmDashboardState extends State<BmDashboard> with WidgetsBindingObserver {
           raised: true,
           child: PopupMenuButton<int>(
             tooltip: 'Switch project',
-            enabled: projects.length > 1,
+            enabled:
+                projects.length > 1 &&
+                EmployeeSupervision.canSwitchProject(widget.profile),
             onSelected: widget.onProject,
             itemBuilder: (_) => [
               for (final p in projects)
@@ -688,7 +1032,9 @@ class _BmDashboardState extends State<BmDashboard> with WidgetsBindingObserver {
                       overflow: TextOverflow.ellipsis,
                     ),
                   ),
-                  if (projects.length > 1) const Icon(Icons.expand_more),
+                  if (projects.length > 1 &&
+                      EmployeeSupervision.canSwitchProject(widget.profile))
+                    const Icon(Icons.expand_more),
                 ],
               ),
             ),
@@ -721,7 +1067,13 @@ class _BmDashboardState extends State<BmDashboard> with WidgetsBindingObserver {
             color: BmColors.navy,
           ),
         ),
-        const Text('Here’s your workspace overview for today.'),
+        Text(
+          filtered
+              ? 'Viewing authorized records for $employeeName. Your own account remains signed in.'
+              : supervision.any
+              ? 'Project overview · authorized modules show employee data; other modules remain your own.'
+              : 'Here’s your workspace overview for today.',
+        ),
         const SizedBox(height: 14),
         title('Performance snapshot'),
         const SizedBox(height: 8),
@@ -733,45 +1085,51 @@ class _BmDashboardState extends State<BmDashboard> with WidgetsBindingObserver {
                 crm = objectOf(data['crm']);
             return Column(
               children: [
-                Row(
-                  children: [
-                    stat(
-                      'Pending tasks',
-                      tasks['pending'],
-                      Icons.assignment_outlined,
-                      BmColors.blue,
-                      canTasks ? () => select(1) : null,
-                    ),
-                    const SizedBox(width: 8),
-                    stat(
-                      'In progress',
-                      tasks['in_progress'],
-                      Icons.timelapse,
-                      BmColors.cyan,
-                      canTasks ? () => select(1) : null,
-                    ),
-                  ],
-                ),
+                if (canScopeTasks)
+                  Row(
+                    children: [
+                      stat(
+                        supervision.any && !supervision.tasks
+                            ? 'My pending tasks'
+                            : 'Pending tasks',
+                        tasks['pending'],
+                        Icons.assignment_outlined,
+                        BmColors.blue,
+                        canScopeTasks ? () => select(1) : null,
+                      ),
+                      const SizedBox(width: 8),
+                      stat(
+                        supervision.any && !supervision.tasks
+                            ? 'My in progress'
+                            : 'In progress',
+                        tasks['in_progress'],
+                        Icons.timelapse,
+                        BmColors.cyan,
+                        canScopeTasks ? () => select(1) : null,
+                      ),
+                    ],
+                  ),
                 const SizedBox(height: 8),
-                Row(
-                  children: [
-                    stat(
-                      'My leads',
-                      crm['total_leads'],
-                      Icons.people_alt_outlined,
-                      BmColors.teal,
-                      canLeads ? () => select(3) : null,
-                    ),
-                    const SizedBox(width: 8),
-                    stat(
-                      'Overdue follow-ups',
-                      crm['overdue_followups'],
-                      Icons.event_busy,
-                      Colors.red.shade700,
-                      canLeads ? () => select(3) : null,
-                    ),
-                  ],
-                ),
+                if (canScopeLeads)
+                  Row(
+                    children: [
+                      stat(
+                        supervision.crm ? 'Project leads' : 'My leads',
+                        crm['total_leads'],
+                        Icons.people_alt_outlined,
+                        BmColors.teal,
+                        canScopeLeads ? () => select(3) : null,
+                      ),
+                      const SizedBox(width: 8),
+                      stat(
+                        'Overdue follow-ups',
+                        crm['overdue_followups'],
+                        Icons.event_busy,
+                        Colors.red.shade700,
+                        canScopeLeads ? () => select(3) : null,
+                      ),
+                    ],
+                  ),
                 if (snap.hasError)
                   const Text('Statistics unavailable. Pull down to retry.'),
               ],
@@ -779,54 +1137,59 @@ class _BmDashboardState extends State<BmDashboard> with WidgetsBindingObserver {
           },
         ),
         const SizedBox(height: 12),
-        FutureBuilder<Map<String, dynamic>>(
-          future: today,
-          builder: (ctx, snap) {
-            final data = objectOf(snap.data?['data']);
-            return BmSoftCard(
-              child: Row(
-                children: [
-                  const CircleAvatar(
-                    backgroundColor: Color(0xFFD6F8ED),
-                    child: Icon(Icons.fingerprint, color: BmColors.teal),
-                  ),
-                  const SizedBox(width: 9),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        const Text(
-                          'Attendance',
-                          style: TextStyle(fontWeight: FontWeight.w800),
-                        ),
-                        Text(
-                          snap.hasError
-                              ? 'Attendance unavailable'
-                              : attendanceMachineStatus(data['status']),
-                        ),
-                        if (data['check_in_time'] != null)
-                          Text(
-                            'In: ${displayDate(data['check_in_time'])}',
-                            style: const TextStyle(fontSize: 11),
-                          ),
-                        if (data['check_out_time'] != null)
-                          Text(
-                            'Out: ${displayDate(data['check_out_time'])}',
-                            style: const TextStyle(fontSize: 11),
-                          ),
-                      ],
+        if (canScopeAttendance)
+          FutureBuilder<Map<String, dynamic>>(
+            future: today,
+            builder: (ctx, snap) {
+              final data = objectOf(snap.data?['data']);
+              return BmSoftCard(
+                child: Row(
+                  children: [
+                    const CircleAvatar(
+                      backgroundColor: Color(0xFFD6F8ED),
+                      child: Icon(Icons.fingerprint, color: BmColors.teal),
                     ),
-                  ),
-                  OutlinedButton(
-                    onPressed: () => select(2),
-                    child: const Text('View records'),
-                  ),
-                ],
-              ),
-            );
-          },
-        ),
-        if (canTasks) ...[
+                    const SizedBox(width: 9),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          const Text(
+                            'Attendance',
+                            style: TextStyle(fontWeight: FontWeight.w800),
+                          ),
+                          Text(
+                            snap.hasError
+                                ? 'Attendance unavailable'
+                                : attendanceMachineStatus(data['status']),
+                          ),
+                          if (data['status'] == 'project_summary')
+                            Text(
+                              'Recorded employees: ${data['recorded_employees'] ?? '—'} · Open: ${data['open_punches'] ?? '—'}',
+                            ),
+                          if (data['check_in_time'] != null)
+                            Text(
+                              'In: ${displayDate(data['check_in_time'])}',
+                              style: const TextStyle(fontSize: 11),
+                            ),
+                          if (data['check_out_time'] != null)
+                            Text(
+                              'Out: ${displayDate(data['check_out_time'])}',
+                              style: const TextStyle(fontSize: 11),
+                            ),
+                        ],
+                      ),
+                    ),
+                    OutlinedButton(
+                      onPressed: () => select(2),
+                      child: const Text('View records'),
+                    ),
+                  ],
+                ),
+              );
+            },
+          ),
+        if (canScopeTasks) ...[
           const SizedBox(height: 8),
           heading('Upcoming Tasks', () => select(1)),
           FutureBuilder<Map<String, dynamic>>(
@@ -854,18 +1217,20 @@ class _BmDashboardState extends State<BmDashboard> with WidgetsBindingObserver {
                               api: widget.api,
                               projectId: widget.projectId!,
                               id: id,
+                              employeeId: tasksEmployee,
+                              supervisory: supervision.tasks,
                             ),
                           ),
                         );
                         if (mounted) reload();
-                      }),
+                      }, showAssignee: supervision.tasks),
                     ),
                 ],
               );
             },
           ),
         ],
-        if (canLeads) ...[
+        if (canScopeLeads) ...[
           const SizedBox(height: 8),
           heading('Lead Follow-up', () => select(3)),
           FutureBuilder<Map<String, dynamic>>(
@@ -907,6 +1272,7 @@ class _BmDashboardState extends State<BmDashboard> with WidgetsBindingObserver {
                                   api: widget.api,
                                   id: id,
                                   projectId: widget.projectId!,
+                                  employeeId: crmEmployee,
                                   permissions: crmPermissions,
                                 ),
                               ),
@@ -923,8 +1289,16 @@ class _BmDashboardState extends State<BmDashboard> with WidgetsBindingObserver {
         ],
         if (widget.modules.isNotEmpty) ...[
           const SizedBox(height: 12),
-          heading('Explore modules', () => shell.currentState?.openDrawer()),
-          for (final item in widget.modules.take(4))
+          heading('Explore modules', () => _openMenu()),
+          for (final item
+              in widget.modules
+                  .where(
+                    (item) =>
+                        !filtered ||
+                        supervision.crm ||
+                        !item.route.startsWith('crm/'),
+                  )
+                  .take(4))
             Padding(
               padding: const EdgeInsets.only(bottom: 7),
               child: BmSoftCard(
@@ -933,7 +1307,7 @@ class _BmDashboardState extends State<BmDashboard> with WidgetsBindingObserver {
                   leading: Icon(item.icon, color: BmColors.blue),
                   title: Text(item.title),
                   trailing: const Icon(Icons.chevron_right),
-                  onTap: () => widget.onModule(item),
+                  onTap: () => _openModule(item),
                 ),
               ),
             ),
@@ -959,21 +1333,30 @@ class _BmDashboardState extends State<BmDashboard> with WidgetsBindingObserver {
     final Widget body = project == null || tab == 0
         ? dashboard(name)
         : tab == 1
-        ? EmployeeTasks(api: widget.api, projectId: project, embedded: true)
+        ? EmployeeTasks(
+            api: widget.api,
+            projectId: project,
+            embedded: true,
+            employeeId: tasksEmployee,
+            supervisory: supervision.tasks,
+          )
         : tab == 2
         ? EmployeeAttendance(
             api: widget.api,
             projectId: project,
             embedded: true,
+            employeeId: attendanceEmployee,
+            supervisory: supervision.attendance,
           )
         : CrmScreen(
             api: widget.api,
             projectId: project,
             permissions: crmPermissions,
             embedded: true,
+            employeeId: crmEmployee,
+            supervisory: supervision.crm,
           );
     return Scaffold(
-      key: shell,
       backgroundColor: Colors.transparent,
       appBar: AppBar(
         title: const Row(
@@ -992,7 +1375,7 @@ class _BmDashboardState extends State<BmDashboard> with WidgetsBindingObserver {
         leading: IconButton(
           tooltip: 'Open menu',
           icon: const Icon(Icons.menu),
-          onPressed: () => shell.currentState?.openDrawer(),
+          onPressed: () => _openMenu(),
         ),
         actions: [
           IconButton(
@@ -1009,194 +1392,9 @@ class _BmDashboardState extends State<BmDashboard> with WidgetsBindingObserver {
           IconButton(
             tooltip: 'Settings',
             onPressed: settings,
-            icon: CircleAvatar(
-              radius: 15,
-              backgroundColor: const Color(0xFFDCE6F5),
-              child: Text(
-                _initials(name),
-                style: const TextStyle(
-                  fontSize: 11,
-                  color: BmColors.navy,
-                  fontWeight: FontWeight.bold,
-                ),
-              ),
-            ),
+            icon: EmployeeAvatar(api: widget.api, user: user, size: 32),
           ),
         ],
-      ),
-      drawerScrimColor: const Color(0x350D315E),
-      drawer: Drawer(
-        width: MediaQuery.sizeOf(context).width.clamp(0, 420).toDouble() * .90,
-        backgroundColor: Colors.transparent,
-        elevation: 0,
-        shape: const RoundedRectangleBorder(),
-        child: EmployeeCurvedDrawer(
-          child: Column(
-            children: [
-              Container(
-                margin: const EdgeInsets.fromLTRB(12, 9, 12, 12),
-                decoration: EmployeeGlass.surface(radius: 21, strong: true),
-                child: ListTile(
-                  leading: CircleAvatar(
-                    backgroundColor: EmployeeGlass.ice,
-                    child: Text(
-                      _initials(name),
-                      style: const TextStyle(
-                        color: BmColors.navy,
-                        fontWeight: FontWeight.w900,
-                      ),
-                    ),
-                  ),
-                  title: Text(
-                    name,
-                    style: const TextStyle(fontWeight: FontWeight.w900),
-                  ),
-                  subtitle: const Text(employeeBrand),
-                  trailing: IconButton(
-                    tooltip: 'Close menu',
-                    icon: const Icon(Icons.close),
-                    onPressed: () => Navigator.pop(context),
-                  ),
-                ),
-              ),
-              Expanded(
-                child: ListView(
-                  padding: const EdgeInsets.fromLTRB(4, 0, 6, 8),
-                  children:
-                      <Widget>[
-                            ListTile(
-                              leading: const Icon(Icons.home_outlined),
-                              title: const Text('Dashboard'),
-                              selected: tab == 0,
-                              selectedTileColor: Colors.transparent,
-                              selectedColor: Colors.white,
-                              shape: RoundedRectangleBorder(
-                                borderRadius: BorderRadius.circular(13),
-                              ),
-                              onTap: () {
-                                Navigator.pop(context);
-                                select(0);
-                              },
-                            ),
-                            if (canTasks)
-                              ListTile(
-                                leading: const Icon(Icons.assignment_outlined),
-                                title: const Text('My Tasks'),
-                                selected: tab == 1,
-                                selectedTileColor: Colors.transparent,
-                                selectedColor: Colors.white,
-                                shape: RoundedRectangleBorder(
-                                  borderRadius: BorderRadius.circular(13),
-                                ),
-                                onTap: () {
-                                  Navigator.pop(context);
-                                  select(1);
-                                },
-                              ),
-                            ListTile(
-                              leading: const Icon(Icons.access_time),
-                              title: const Text('Attendance'),
-                              selected: tab == 2,
-                              selectedTileColor: Colors.transparent,
-                              selectedColor: Colors.white,
-                              shape: RoundedRectangleBorder(
-                                borderRadius: BorderRadius.circular(13),
-                              ),
-                              onTap: () {
-                                Navigator.pop(context);
-                                select(2);
-                              },
-                            ),
-                            if (canLeads)
-                              ListTile(
-                                leading: const Icon(Icons.people_outline),
-                                title: const Text('My Leads'),
-                                selected: tab == 3,
-                                selectedColor: Colors.white,
-                                onTap: () {
-                                  Navigator.pop(context);
-                                  select(3);
-                                },
-                              ),
-                            ListTile(
-                              leading: const Icon(Icons.notifications_none),
-                              title: const Text('Notifications'),
-                              onTap: () {
-                                Navigator.pop(context);
-                                notifications();
-                              },
-                            ),
-                            for (final item in widget.modules.where(
-                              (item) => item.route != 'crm/leads',
-                            ))
-                              ListTile(
-                                leading: Icon(item.icon),
-                                title: Text(item.title),
-                                onTap: () {
-                                  Navigator.pop(context);
-                                  widget.onModule(item);
-                                },
-                              ),
-                            const Divider(),
-                            ListTile(
-                              leading: const Icon(Icons.fact_check_outlined),
-                              title: const Text('API Diagnostics'),
-                              onTap: () {
-                                Navigator.pop(context);
-                                Navigator.push(
-                                  context,
-                                  BmSlideRoute<void>(
-                                    page: ApiDiagnosticsScreen(
-                                      api: widget.api,
-                                      projectId: project,
-                                    ),
-                                  ),
-                                );
-                              },
-                            ),
-                            ListTile(
-                              leading: const Icon(Icons.settings_outlined),
-                              title: const Text('Settings'),
-                              onTap: () {
-                                Navigator.pop(context);
-                                settings();
-                              },
-                            ),
-                            ListTile(
-                              leading: const Icon(
-                                Icons.logout,
-                                color: Colors.red,
-                              ),
-                              title: const Text('Logout'),
-                              onTap: loggingOut
-                                  ? null
-                                  : () {
-                                      Navigator.pop(context);
-                                      logout();
-                                    },
-                            ),
-                          ]
-                          .asMap()
-                          .entries
-                          .map(
-                            (entry) => EmployeeMenuEntrance(
-                              index: entry.key,
-                              child:
-                                  entry.value is ListTile &&
-                                      (entry.value as ListTile).selected
-                                  ? EmployeeGlassLens(
-                                      radius: 25,
-                                      child: entry.value,
-                                    )
-                                  : entry.value,
-                            ),
-                          )
-                          .toList(),
-                ),
-              ),
-            ],
-          ),
-        ),
       ),
       bottomNavigationBar: EmployeeAnimatedNavigation(
         selectedIndex: tab == 2
@@ -1221,15 +1419,16 @@ class _BmDashboardState extends State<BmDashboard> with WidgetsBindingObserver {
             label: 'Tasks',
             icon: Icons.assignment_outlined,
             selectedIcon: Icons.assignment_rounded,
-            enabled: canTasks,
+            enabled: canScopeTasks,
           ),
           EmployeeNavDestination(
             label: 'Leads',
             icon: Icons.people_outline,
             selectedIcon: Icons.people_rounded,
-            enabled: canLeads,
+            enabled: canScopeLeads,
           ),
-          const EmployeeNavDestination(
+          EmployeeNavDestination(
+            enabled: canScopeAttendance,
             label: 'Attendance',
             icon: Icons.access_time,
             selectedIcon: Icons.watch_later_rounded,
@@ -1269,9 +1468,46 @@ class _BmDashboardState extends State<BmDashboard> with WidgetsBindingObserver {
                     ),
             ),
             projectPicker(projects, projectName),
+            if (supervision.any && project != null)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(14, 0, 14, 8),
+                child: EmployeeGlassPanel(
+                  radius: 18,
+                  raised: true,
+                  child: ListTile(
+                    key: const ValueKey('employee-scope-picker'),
+                    dense: true,
+                    contentPadding: const EdgeInsets.symmetric(horizontal: 12),
+                    leading: const Icon(
+                      Icons.groups_outlined,
+                      color: BmColors.blue,
+                    ),
+                    title: Text(
+                      employeeName,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        color: BmColors.navy,
+                        fontWeight: FontWeight.w900,
+                      ),
+                    ),
+                    subtitle: const Text(
+                      'Employee scope · authorized modules only',
+                      style: TextStyle(color: BmColors.muted, fontSize: 11),
+                    ),
+                    trailing: const Icon(
+                      Icons.expand_more,
+                      color: BmColors.blue,
+                    ),
+                    onTap: chooseEmployee,
+                  ),
+                ),
+              ),
+
             if (loggingOut) const LinearProgressIndicator(),
             Expanded(
               child: AnimatedSwitcher(
+                key: ValueKey(scopeKey),
                 duration: EmployeeMotion.duration(context, EmployeeMotion.page),
                 switchInCurve: EmployeeMotion.curve,
                 switchOutCurve: Curves.easeInCubic,
@@ -1288,7 +1524,7 @@ class _BmDashboardState extends State<BmDashboard> with WidgetsBindingObserver {
                         ),
                       ),
                 child: KeyedSubtree(
-                  key: ValueKey('$project:$tab'),
+                  key: ValueKey('$scopeKey:$tab'),
                   child: body,
                 ),
               ),
@@ -1308,7 +1544,13 @@ class BmSettings extends StatefulWidget {
     this.profile = const {},
     this.onSignOut,
     this.projectName,
+    this.api,
+    this.onProfileChanged,
+    this.onPasswordChanged,
   });
+  final ApiClient? api;
+  final ProfileSave? onProfileChanged;
+  final PasswordSave? onPasswordChanged;
   final Map<String, dynamic> profile;
   final VoidCallback? onSignOut;
   final String? projectName;
@@ -1320,7 +1562,39 @@ class BmSettings extends StatefulWidget {
 
 class _BmSettingsState extends State<BmSettings> {
   late bool enabled = widget.enabled;
+  late Map<String, dynamic> user = widget.profile;
   bool busy = false;
+  Future<void> editProfile() async {
+    final api = widget.api, save = widget.onProfileChanged;
+    if (api == null || save == null) return;
+    final updated = await Navigator.push<Map<String, dynamic>>(
+      context,
+      BmSlideRoute(
+        page: EmployeeProfileEditScreen(api: api, profile: user, onSave: save),
+      ),
+    );
+    if (mounted && updated != null) setState(() => user = updated);
+  }
+
+  Future<void> changePassword() async {
+    final change = widget.onPasswordChanged;
+    if (change == null) return;
+    await Navigator.push<bool>(
+      context,
+      BmSlideRoute(
+        page: EmployeePasswordScreen(
+          onSave: (current, password, confirmation) async {
+            try {
+              await change(current, password, confirmation);
+            } finally {
+              if (mounted) setState(() => enabled = false);
+            }
+          },
+        ),
+      ),
+    );
+  }
+
   Future<void> update(bool next) async {
     if (busy) {
       return;
@@ -1349,37 +1623,26 @@ class _BmSettingsState extends State<BmSettings> {
     body: ListView(
       padding: const EdgeInsets.all(18),
       children: [
-        if (widget.profile.isNotEmpty)
+        if (user.isNotEmpty)
           BmSoftCard(
             child: Row(
               children: [
-                CircleAvatar(
-                  radius: 28,
-                  backgroundColor: EmployeeGlass.ice,
-                  child: Text(
-                    _initials('${widget.profile['name'] ?? 'Employee'}'),
-                    style: const TextStyle(
-                      fontSize: 19,
-                      fontWeight: FontWeight.w900,
-                      color: BmColors.navy,
-                    ),
-                  ),
-                ),
+                EmployeeAvatar(api: widget.api, user: user, size: 56),
                 const SizedBox(width: 14),
                 Expanded(
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(
-                        '${widget.profile['name'] ?? 'Employee'}',
+                        '${user['name'] ?? 'Employee'}',
                         style: const TextStyle(
                           fontSize: 19,
                           fontWeight: FontWeight.w900,
                         ),
                       ),
-                      if (widget.profile['email'] != null)
+                      if (user['email'] != null)
                         Text(
-                          '${widget.profile['email']}',
+                          '${user['email']}',
                           style: const TextStyle(color: BmColors.muted),
                         ),
                       if (widget.projectName != null)
@@ -1393,6 +1656,41 @@ class _BmSettingsState extends State<BmSettings> {
               ],
             ),
           ),
+        if (widget.onProfileChanged != null) ...[
+          const SizedBox(height: 10),
+          BmSoftCard(
+            padding: EdgeInsets.zero,
+            child: ListTile(
+              leading: const Icon(Icons.edit_outlined, color: BmColors.blue),
+              title: const Text(
+                'Edit my profile',
+                style: TextStyle(fontWeight: FontWeight.w900),
+              ),
+              subtitle: const Text('Update name and profile photo'),
+              trailing: const Icon(Icons.chevron_right),
+              onTap: editProfile,
+            ),
+          ),
+        ],
+        if (widget.onPasswordChanged != null) ...[
+          const SizedBox(height: 10),
+          BmSoftCard(
+            padding: EdgeInsets.zero,
+            child: ListTile(
+              leading: const Icon(
+                Icons.lock_reset_outlined,
+                color: BmColors.blue,
+              ),
+              title: const Text(
+                'Change password',
+                style: TextStyle(fontWeight: FontWeight.w900),
+              ),
+              subtitle: const Text('Verify current password before changing'),
+              trailing: const Icon(Icons.chevron_right),
+              onTap: changePassword,
+            ),
+          ),
+        ],
         const SizedBox(height: 12),
         const Text(
           'Security & sign in',
@@ -1513,15 +1811,4 @@ class _BmSettingsState extends State<BmSettings> {
       ],
     ),
   );
-}
-
-String _initials(String name) {
-  final parts = name.trim().split(RegExp(r'\s+'));
-  if (parts.isEmpty || parts.first.isEmpty) {
-    return 'BM';
-  }
-  if (parts.length == 1) {
-    return parts.first.substring(0, 1).toUpperCase();
-  }
-  return ('${parts.first[0]}${parts.last[0]}').toUpperCase();
 }

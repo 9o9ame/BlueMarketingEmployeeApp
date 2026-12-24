@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'dart:io';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
@@ -205,7 +206,8 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Settings'), findsOneWidget);
     expect(find.text('Logout'), findsOneWidget);
-    await tester.tap(find.byTooltip('Close menu'));
+    expect(find.byTooltip('Close menu'), findsNothing);
+    await tester.tapAt(const Offset(790, 300));
     await tester.pumpAndSettle();
     api.close();
   });
@@ -233,10 +235,7 @@ void main() {
 
   test('Do not silently delete biometric preference during logout', () {
     final source = File('lib/live_employee_app.dart').readAsStringSync();
-    expect(
-      source.contains('storage.delete(key: biometricFlagKey)'),
-      isFalse,
-    );
+    expect(source.contains('storage.delete(key: biometricFlagKey)'), isFalse);
     expect(source.contains('storage.delete(key: tokenKey)'), isTrue);
   });
 }

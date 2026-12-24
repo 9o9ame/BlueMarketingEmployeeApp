@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:typed_data';
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
@@ -17,6 +18,8 @@ import 'employee_feedback.dart';
 import 'employee_motion.dart';
 import 'employee_glass.dart';
 import 'employee_task_clock.dart';
+import 'employee_scope.dart';
+import 'employee_profile.dart';
 
 import 'package:flutter/services.dart';
 
@@ -59,6 +62,98 @@ class ApiClient {
   bool sessionClosing = false;
   void Function(String)? onUnauthorized;
   Future<void> _deviceRegistration = Future.value();
+  String? _avatarSession, _avatarKey;
+  Future<Uint8List?>? _avatarFuture;
+  int _avatarRevision = 0;
+
+  void invalidateAvatar() {
+    _avatarRevision++;
+    _avatarSession = null;
+    _avatarKey = null;
+    _avatarFuture = null;
+  }
+
+  /// Request only the one authenticated same-origin profile image endpoint.
+  /// No token is ever attached to arbitrary avatar URLs or redirects. Cache
+  /// lives in the current API client/session only, never global image cache.
+  Future<Uint8List?> profileAvatar(Map<String, dynamic> user) {
+    final session = token;
+    final raw = user['avatar_url']?.toString() ?? '';
+    if (session == null || sessionClosing || raw.isEmpty)
+      return Future.value(null);
+    final base = Uri.tryParse(host), candidate = Uri.tryParse(raw);
+    if (base == null || candidate == null || base.scheme != 'https')
+      return Future.value(null);
+    final uri = base.resolveUri(candidate);
+    if (uri.scheme != 'https' ||
+        uri.host != base.host ||
+        uri.port != base.port ||
+        uri.userInfo.isNotEmpty ||
+        uri.path != '/api/v1/mobile/profile/avatar')
+      return Future.value(null);
+    final key = '${user['id']}|${user['avatar']}|$_avatarRevision|$uri';
+    if (_avatarSession == session && _avatarKey == key && _avatarFuture != null)
+      return _avatarFuture!;
+    _avatarSession = session;
+    _avatarKey = key;
+    final version = _avatarRevision;
+    _avatarFuture = () async {
+      try {
+        final request = http.Request('GET', uri)
+          ..followRedirects = false
+          ..headers['Accept'] = 'image/jpeg,image/png,image/webp'
+          ..headers['Authorization'] = 'Bearer $session';
+        final response = await client
+            .send(request)
+            .timeout(const Duration(seconds: 20));
+        if (response.statusCode != 200 ||
+            !(response.headers['content-type'] ?? '').startsWith('image/')) {
+          await response.stream.drain<void>();
+          return null;
+        }
+        final bytes = BytesBuilder(copy: false);
+        await for (final part in response.stream.timeout(
+          const Duration(seconds: 15),
+        )) {
+          if (bytes.length + part.length > 2 * 1024 * 1024) return null;
+          bytes.add(part);
+        }
+        if (token != session || sessionClosing || version != _avatarRevision)
+          return null;
+        return bytes.takeBytes();
+      } catch (_) {
+        return null;
+      }
+    }();
+    return _avatarFuture!;
+  }
+
+  Future<Map<String, dynamic>> updateOwnProfile(
+    String name,
+    Uint8List? photo,
+    String? filename,
+  ) async {
+    final uri = Uri.parse(
+      '${host.replaceFirst(RegExp(r'/$'), '')}/api/v1/mobile/profile',
+    );
+    if (uri.scheme != 'https' || token == null || sessionClosing)
+      throw const FormatException('Sign in securely to update your profile.');
+    final session = token;
+    final request = http.MultipartRequest('POST', uri)
+      ..followRedirects = false
+      ..headers['Accept'] = 'application/json'
+      ..headers['Authorization'] = 'Bearer $session';
+    request.fields['name'] = name;
+    if (photo != null && filename != null)
+      request.files.add(
+        http.MultipartFile.fromBytes('avatar', photo, filename: filename),
+      );
+    final response = await http.Response.fromStream(
+      await client.send(request).timeout(const Duration(seconds: 30)),
+    );
+    _checkUnauthorized(response, session);
+    return _decode(response);
+  }
 
   /// Serialize registrations across dashboard instances and prevent new device
   /// registrations once a root logout has begun.
@@ -180,7 +275,10 @@ class ApiClient {
     return result;
   }
 
-  void close() => client.close();
+  void close() {
+    invalidateAvatar();
+    client.close();
+  }
 }
 
 class ModuleLink {
@@ -315,6 +413,17 @@ class _BlueMarketingLiveAppState extends State<BlueMarketingLiveApp>
   void setProfile(Map<String, dynamic> data, {int? restoredProject}) {
     profile = data;
     final projects = listOf(data['projects']);
+    if (!EmployeeSupervision.canSwitchProject(data)) {
+      final selected = numberOf(data['selected_project_id']);
+      projectId =
+          projects.map(objectOf).any((p) => numberOf(p['id']) == selected)
+          ? selected
+          : projects.isNotEmpty
+          ? numberOf(objectOf(projects.first)['id'])
+          : null;
+      projectChosen = true;
+      return;
+    }
     // Restore a previously selected project only if the current server
     // profile still authorizes it. First login still requires a project choice.
     final allowed =
@@ -332,7 +441,10 @@ class _BlueMarketingLiveAppState extends State<BlueMarketingLiveApp>
     final allowed = listOf(profile?['projects'])
         .map(objectOf)
         .any((project) => numberOf(project['id']) == id);
-    if (!allowed) {
+    if (!allowed ||
+        (projectChosen &&
+            id != projectId &&
+            !EmployeeSupervision.canSwitchProject(profile ?? const {}))) {
       return;
     }
     setState(() {
@@ -344,6 +456,67 @@ class _BlueMarketingLiveAppState extends State<BlueMarketingLiveApp>
     } catch (_) {
       // An optional project preference never prevents live access.
     }
+  }
+
+  Future<Map<String, dynamic>> saveOwnProfile(
+    String name,
+    Uint8List? photo,
+    String? filename,
+  ) async {
+    final session = api.token;
+    if (session == null || api.sessionClosing || profile == null)
+      throw const FormatException('Sign in to update your profile.');
+    final response = await api.updateOwnProfile(name.trim(), photo, filename);
+    if (!mounted || session != api.token || api.sessionClosing)
+      throw const FormatException('Session changed. Sign in and retry.');
+    final updated = objectOf(objectOf(response['data'])['user']);
+    final previous = objectOf(profile?['user']);
+    if (updated.isEmpty || numberOf(updated['id']) != numberOf(previous['id']))
+      throw const FormatException(
+        'Profile response was invalid. Refresh your session.',
+      );
+    api.invalidateAvatar();
+    setState(
+      () => profile = {
+        ...profile!,
+        'user': {...previous, ...updated},
+      },
+    );
+    return objectOf(profile?['user']);
+  }
+
+  Future<void> changeOwnPassword(
+    String current,
+    String password,
+    String confirmation,
+  ) async {
+    final session = api.token;
+    final user = objectOf(profile?['user']);
+    final email = user['email']?.toString() ?? rememberedEmail;
+    if (session == null || api.sessionClosing || email == null || email.isEmpty)
+      throw const FormatException('Sign in to change your password.');
+    // Revoke the old device credential BEFORE mutation so interrupted requests
+    // cannot leave a stale reusable biometric password. Other saved accounts
+    // are untouched. The active server bearer remains valid.
+    await accountVault.clearPassword(email);
+    if (!mounted || api.token != session || api.sessionClosing)
+      throw const FormatException('Session changed. Sign in and retry.');
+    setState(() => biometricsEnabled = false);
+    final response = await api.call(
+      'POST',
+      'profile/password',
+      data: {
+        'current_password': current,
+        'password': password,
+        'password_confirmation': confirmation,
+      },
+    );
+    if (objectOf(response['data'])['password_changed'] != true)
+      throw const FormatException(
+        'Password change was not confirmed by the server.',
+      );
+    if (!mounted || api.token != session || api.sessionClosing)
+      throw const FormatException('Session changed. Sign in again.');
   }
 
   Future<void> configureBiometrics(bool enabled) async {
@@ -382,6 +555,7 @@ class _BlueMarketingLiveAppState extends State<BlueMarketingLiveApp>
     // Token removal precedes plugin/network work so a crash cannot restore an
     // explicitly revoked or invalid session.
     api.token = null;
+    api.invalidateAvatar();
     profile = null;
     projectId = null;
     projectChosen = false;
@@ -421,6 +595,7 @@ class _BlueMarketingLiveAppState extends State<BlueMarketingLiveApp>
     await storage.delete(key: rememberedProjectKey);
     await storage.write(key: tokenHostKey, value: api.host);
     await storage.write(key: tokenKey, value: token);
+    api.invalidateAvatar();
     api.token = token;
   }
 
@@ -447,6 +622,9 @@ class _BlueMarketingLiveAppState extends State<BlueMarketingLiveApp>
     await storage.write(key: rememberedEmailKey, value: email);
     await accountVault.recordLogin(email);
     savedAccounts = await accountVault.list();
+    biometricsEnabled =
+        (await storage.read(key: biometricFlagKey)) == '1' &&
+        await accountVault.hasPassword(email);
     setProfile(data);
   }
 
@@ -462,6 +640,10 @@ class _BlueMarketingLiveAppState extends State<BlueMarketingLiveApp>
       savedAccounts = await accountVault.list();
       rememberedEmail = await storage.read(key: rememberedEmailKey);
       rememberedEmail ??= savedAccounts.isEmpty ? null : savedAccounts.first;
+      biometricsEnabled =
+          biometricsEnabled &&
+          rememberedEmail != null &&
+          await accountVault.hasPassword(rememberedEmail!);
       api.token = await storage.read(key: tokenKey);
       final savedHost = await storage.read(key: tokenHostKey);
       if (api.token != null && savedHost != null && savedHost != api.host) {
@@ -494,7 +676,10 @@ class _BlueMarketingLiveAppState extends State<BlueMarketingLiveApp>
   }
 
   Future<void> retryBiometric([String? chosenEmail]) async {
-    if (!biometricsEnabled) {
+    if (!biometricsEnabled &&
+        !(chosenEmail != null &&
+            (await storage.read(key: biometricFlagKey)) == '1' &&
+            await accountVault.hasPassword(chosenEmail))) {
       setState(
         () => error = 'Enable fingerprint sign-in by choosing Remember for fingerprint at login.',
       );
@@ -546,7 +731,8 @@ class _BlueMarketingLiveAppState extends State<BlueMarketingLiveApp>
   Future<void> selectSavedAccount(String email) async {
     // Use a saved credential only after biometric verification; the chooser
     // itself never reads or displays a password.
-    if (biometricsEnabled && await accountVault.hasPassword(email)) {
+    if ((await storage.read(key: biometricFlagKey)) == '1' &&
+        await accountVault.hasPassword(email)) {
       await retryBiometric(email);
     } else if (mounted) {
       setState(() {
@@ -583,6 +769,9 @@ class _BlueMarketingLiveAppState extends State<BlueMarketingLiveApp>
       } catch (_) {
         // A storage failure must not invalidate a successful server login.
       }
+      biometricsEnabled =
+          (await storage.read(key: biometricFlagKey)) == '1' &&
+          await accountVault.hasPassword(cleanEmail);
       setProfile(data);
     } catch (problem) {
       signInFailure = problem;
@@ -899,6 +1088,8 @@ class _BlueMarketingLiveAppState extends State<BlueMarketingLiveApp>
               onLogout: logout,
               biometricsEnabled: biometricsEnabled,
               onBiometricsChanged: configureBiometrics,
+              onProfileChanged: saveOwnProfile,
+              onPasswordChanged: changeOwnPassword,
             ),
     ),
   );
@@ -1377,7 +1568,11 @@ class HomeScreen extends StatelessWidget {
     required this.onLogout,
     required this.biometricsEnabled,
     required this.onBiometricsChanged,
+    this.onProfileChanged,
+    this.onPasswordChanged,
   });
+  final ProfileSave? onProfileChanged;
+  final PasswordSave? onPasswordChanged;
   final ApiClient api;
   final Map<String, dynamic> profile;
   final int? projectId;
@@ -1539,6 +1734,8 @@ class HomeScreen extends StatelessWidget {
       modules: available,
       biometricsEnabled: biometricsEnabled,
       onBiometricsChanged: onBiometricsChanged,
+      onProfileChanged: onProfileChanged,
+      onPasswordChanged: onPasswordChanged,
       onProject: onProject,
       onLogout: onLogout,
       onModule: (module) => open(
@@ -1575,7 +1772,9 @@ class DataScreen extends StatefulWidget {
     required this.title,
     required this.path,
     required this.projectId,
+    this.employeeId,
   });
+  final int? employeeId;
   final ApiClient api;
   final String title;
   final String path;
@@ -1598,7 +1797,10 @@ class _DataScreenState extends State<DataScreen> {
       widget.path,
       query: widget.projectId == null
           ? null
-          : {'project_id': widget.projectId.toString()},
+          : employeeScopedQuery(
+              widget.projectId!,
+              widget.path == 'crm/summary' ? widget.employeeId : null,
+            ),
     );
     if (mounted) {
       setState(() {});
