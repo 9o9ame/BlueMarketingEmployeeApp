@@ -22,7 +22,7 @@ class ProjectReportsHome extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Scaffold(
     appBar: AppBar(title: const Text('Project reports')),
-    backgroundColor: BmColors.background,
+    backgroundColor: Colors.transparent,
     body: ListView(padding: const EdgeInsets.all(16), children: [
       const BmModuleHero(title: 'Project reports',
         subtitle: 'Plots, bookings, recoveries and customers',
@@ -115,7 +115,7 @@ class _ProjectReportListState extends State<ProjectReportList> {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-    backgroundColor: BmColors.background,
+    backgroundColor: Colors.transparent,
     appBar: AppBar(title: Text(widget.title)),
     body: Column(children: [
       BmModuleHero(title: widget.title,

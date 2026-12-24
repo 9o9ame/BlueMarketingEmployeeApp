@@ -4,6 +4,7 @@ import 'employee_motion.dart';
 import 'live_employee_app.dart';
 import 'premium_design.dart';
 import 'employee_feedback.dart';
+import 'employee_glass.dart';
 
 import 'package:url_launcher/url_launcher.dart';
 import 'package:file_picker/file_picker.dart';
@@ -12,6 +13,32 @@ String displayLeadName(Map<String, dynamic> lead) => [
   lead['first_name'],
   lead['last_name'],
 ].where((v) => v != null).map((v) => v.toString()).join(' ');
+
+String _leadInitials(String name) {
+  final parts = name
+      .trim()
+      .split(RegExp(r'\s+'))
+      .where((p) => p.isNotEmpty)
+      .toList();
+  if (parts.isEmpty) return '?';
+  return (parts.length == 1 ? parts.first[0] : parts.first[0] + parts.last[0])
+      .toUpperCase();
+}
+
+Color _leadPriorityColor(dynamic value) {
+  switch (value?.toString().toLowerCase()) {
+    case 'urgent':
+    case 'critical':
+    case 'high':
+      return EmployeeGlass.red;
+    case 'medium':
+      return EmployeeGlass.amber;
+    case 'low':
+      return EmployeeGlass.green;
+    default:
+      return EmployeeGlass.cobalt;
+  }
+}
 
 String? validateMobile(String? text) {
   if (text == null || text.trim().isEmpty) {
@@ -200,11 +227,22 @@ class _CrmScreenState extends State<CrmScreen> {
                               child: BmSoftCard(
                                 padding: EdgeInsets.zero,
                                 child: ListTile(
-                                  leading: const CircleAvatar(
-                                    backgroundColor: Color(0xFFDCEAFF),
-                                    child: Icon(
-                                      Icons.person_outline,
-                                      color: BmColors.blue,
+                                  leading: SizedBox(
+                                    width: 45,
+                                    height: 45,
+                                    child: EmployeeGlassPanel(
+                                      radius: 24,
+                                      tint: const Color(0xFFC5E0FB),
+                                      child: Center(
+                                        child: Text(
+                                          _leadInitials(displayLeadName(lead)),
+                                          style: const TextStyle(
+                                            color: BmColors.navy,
+                                            fontWeight: FontWeight.w900,
+                                            fontSize: 16,
+                                          ),
+                                        ),
+                                      ),
                                     ),
                                   ),
                                   title: Text(
@@ -246,7 +284,9 @@ class _CrmScreenState extends State<CrmScreen> {
                                               label: friendlyStatus(
                                                 lead['crm_priority'],
                                               ),
-                                              color: Colors.orange.shade800,
+                                              color: _leadPriorityColor(
+                                                lead['crm_priority'],
+                                              ),
                                             ),
                                         ],
                                       ),
@@ -416,35 +456,41 @@ class _LeadDetailState extends State<LeadDetail> {
         return ListView(
           padding: const EdgeInsets.all(16),
           children: [
-            Row(
-              children: [
-                CircleAvatar(
-                  radius: 28,
-                  backgroundColor: const Color(0xFFDCEAFF),
-                  child: Text(
-                    name.isEmpty ? '?' : name[0].toUpperCase(),
-                    style: const TextStyle(fontSize: 22),
-                  ),
-                ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        name,
-                        style: const TextStyle(
-                          fontSize: 23,
-                          fontWeight: FontWeight.w900,
-                        ),
+            BmSoftCard(
+              child: Row(
+                children: [
+                  CircleAvatar(
+                    radius: 28,
+                    backgroundColor: const Color(0xFFDCEAFF),
+                    child: Text(
+                      _leadInitials(name),
+                      style: const TextStyle(
+                        fontSize: 22,
+                        fontWeight: FontWeight.w900,
+                        color: BmColors.navy,
                       ),
-                      Text(phone),
-                      if (lead['follow_status_label'] != null)
-                        BmStatusChip(label: '${lead['follow_status_label']}'),
-                    ],
+                    ),
                   ),
-                ),
-              ],
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          name,
+                          style: const TextStyle(
+                            fontSize: 23,
+                            fontWeight: FontWeight.w900,
+                          ),
+                        ),
+                        Text(phone),
+                        if (lead['follow_status_label'] != null)
+                          BmStatusChip(label: '${lead['follow_status_label']}'),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
             ),
             const SizedBox(height: 12),
             BmSoftCard(
@@ -462,6 +508,7 @@ class _LeadDetailState extends State<LeadDetail> {
                     BmStatusChip(
                       label:
                           'Priority: ${friendlyStatus(lead['crm_priority'])}',
+                      color: _leadPriorityColor(lead['crm_priority']),
                     ),
                 ],
               ),
@@ -629,20 +676,54 @@ class _LeadHistoryContentState extends State<LeadHistoryContent> {
         children: [
           if (rows.isEmpty) const Text('No activity history.'),
           for (final row in rows)
-            ListTile(
-              leading: const Icon(Icons.timeline, color: BmColors.blue),
-              title: Text(
-                row['activity_type'] == null
-                    ? '${row['comment'] ?? 'Activity'}'
-                    : friendlyStatus(row['activity_type']),
-              ),
-              subtitle: Text(
-                [
-                  if (row['activity_type'] != null) row['comment'] ?? '',
-                  objectOf(row['user'])['name'] ?? '',
-                  displayDate(row['activity_at'] ?? row['created_at']),
-                  if (row['has_attachment'] == true) 'Attachment recorded',
-                ].where((e) => e.toString().isNotEmpty).join(' · '),
+            Padding(
+              padding: const EdgeInsets.only(bottom: 8),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  SizedBox(
+                    width: 24,
+                    child: Column(
+                      children: [
+                        const SizedBox(height: 12),
+                        const EmployeeGlassLens(
+                          radius: 12,
+                          child: SizedBox(width: 17, height: 17),
+                        ),
+                        Container(
+                          height: 36,
+                          width: 2,
+                          color: const Color(0xFF8CADCF),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: BmSoftCard(
+                      padding: EdgeInsets.zero,
+                      child: ListTile(
+                        title: Text(
+                          row['activity_type'] == null
+                              ? '${row['comment'] ?? 'Activity'}'
+                              : friendlyStatus(row['activity_type']),
+                        ),
+                        subtitle: Text(
+                          [
+                            if (row['activity_type'] != null)
+                              row['comment'] ?? '',
+                            objectOf(row['user'])['name'] ?? '',
+                            displayDate(
+                              row['activity_at'] ?? row['created_at'],
+                            ),
+                            if (row['has_attachment'] == true)
+                              'Attachment recorded',
+                          ].where((e) => e.toString().isNotEmpty).join(' · '),
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
               ),
             ),
         ],

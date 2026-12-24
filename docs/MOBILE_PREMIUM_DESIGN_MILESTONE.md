@@ -54,3 +54,46 @@ The existing approved visual identity remains unchanged. Cold-start branding is 
 - Dashboard uses an accessible curved capsule navigation surface, travelling selected indicator, lifted selected icon and persistent labels; disabled permissions remain disabled. More opens the same drawer rather than changing the current tab.
 - Drawer retains native back/swipe/focus semantics, with a curved edge, softly highlighted active destination and staggered entrance. Existing business modules and action callbacks are retained.
 - Routes use unified subtle slide/fade/scale; dashboard tab switches, actionable primary buttons, dialogs, validation shake and radial loading indicators share the motion rules. Reduced-motion disables nonessential motion; no extra Flutter dependencies or audio added.
+
+## Liquid Glass 2027 — approved redesign and task clock
+
+The approved six-board design is shared across the live employee app via
+`employee_glass.dart`: pearl/ice aurora with painted curves, translucent layered
+panels and optical double rims, sculpted S-edge frosted drawer, raised cobalt
+liquid lens animated between Home / Tasks / Leads / Attendance / More, focus
+glow, new splash light trace and loader, high-contrast text and accent labels.
+Use these shared components instead of creating flat or opaque per-screen
+variants. Profile/project, task and CRM cards, activity chronology, read-only
+machine attendance calendar, settings, notification center/banner, confirmation,
+validation and success feedback all inherit the system. Existing permission
+gates, task evidence/idempotency, login retention and launcher aliases are
+unchanged. Screen reader labels and reduced-motion device preference apply.
+Mock data in tests illustrates layout; no invented progress, absence or late
+attendance data is calculated. Unrecorded calendar days mean no record shown.
+
+Task API responses carry `server_now` and `deadline_at` (ISO with timezone;
+exclusive next midnight on due date in Asia/Karachi). At the HTTP boundary the
+app attaches local-only monotonic receipt metadata; every visible counter uses
+that anchor, avoiding resets on late list mount, navigation or clock edits.
+A shared one-second timer drives elapsed HH:mm:ss while running and reverse
+HH:mm:ss during the final 24 hours (with clear overdue state at zero). Paused,
+completed and cancelled tasks stop correctly. The legacy API date fallback uses
+exclusive next midnight PKT; clients refresh on app resume and after actions.
+
+Notifications use explicit High/Medium/Normal labels and priority colors in
+the in-app inbox and authenticated heads-up banner. Version-2 Android alert
+channels use existing OS-owned notification sounds and distinct available
+internal tones/vibration patterns; error feedback uses a short, different
+internal notification tone, capped to 1.5s, not a generated beep. Device sound
+and privacy policies still control delivery. Tray displays bounded actual
+authenticated title and description with PRIVATE visibility; IDs/revision only
+are serialized into local tap payload. Do not put credentials or raw rows in
+provider data. Android controls the actual tray layout. Settings links to
+Android's notification controls without inventing an app-side on/off state.
+
+Acceptance: run the full Flutter tests and analyze; the optional
+`employee_glass_render_test.dart` captures actual rendered mock-API dashboard,
+drawer, tasks and detail UI at portrait width (not a physical device). On the
+real Android phone verify live counters after background/resume, server-side
+timer actions, final deadline expiry, priority tray title/body and icon/sound,
+banner deduplication, private lock-screen preview, logout, and launcher changes.

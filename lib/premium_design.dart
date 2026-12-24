@@ -1,47 +1,72 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import 'live_employee_app.dart';
 import 'task_notifications_screen.dart';
 import 'api_diagnostics_screen.dart';
 import 'employee_feedback.dart';
 import 'employee_motion.dart';
+import 'employee_glass.dart';
 import 'employee_tasks.dart';
 import 'employee_attendance.dart';
 import 'employee_inbox_sync.dart';
 import 'employee_alerts.dart';
+import 'employee_notification_glass.dart';
 import 'crm_screens.dart';
 
 class BmColors {
-  static const navy = Color(0xFF122D58);
-  static const blue = Color(0xFF1259F4);
-  static const cyan = Color(0xFF00BBE8);
-  static const teal = Color(0xFF05B99C);
-  static const purple = Color(0xFF8956EF);
-  static const background = Color(0xFFF3F6FD);
-  static const muted = Color(0xFF677892);
+  static const navy = EmployeeGlass.ink;
+  static const blue = EmployeeGlass.cobalt;
+  static const cyan = EmployeeGlass.darkCyan;
+  static const teal = EmployeeGlass.green;
+  static const purple = Color(0xFF5235AA);
+  static const background = EmployeeGlass.ice;
+  static const muted = EmployeeGlass.muted;
 }
 
 class BmLogo extends StatelessWidget {
   const BmLogo({super.key, this.size = 48});
   final double size;
   @override
-  Widget build(BuildContext context) => Container(
+  Widget build(BuildContext context) => SizedBox(
     height: size,
     width: size,
-    decoration: BoxDecoration(
-      borderRadius: BorderRadius.circular(14),
-      gradient: const LinearGradient(
-        colors: [BmColors.cyan, BmColors.blue, BmColors.purple],
+    child: EmployeeGlassLens(
+      radius: size * .26,
+      child: Stack(
+        alignment: Alignment.center,
+        children: [
+          Icon(
+            Icons.apartment_rounded,
+            color: const Color(0xFFBDEBFF),
+            size: size * .69,
+          ),
+          Positioned(
+            left: size * .11,
+            bottom: size * .055,
+            child: Text(
+              'S',
+              style: TextStyle(
+                fontSize: size * .65,
+                fontStyle: FontStyle.italic,
+                fontWeight: FontWeight.w900,
+                height: 1,
+                color: Colors.white,
+                shadows: const [
+                  Shadow(
+                    color: Color(0xAA003D90),
+                    blurRadius: 3,
+                    offset: Offset(1, 2),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ],
       ),
-      boxShadow: [
-        BoxShadow(
-          color: BmColors.blue.withValues(alpha: .25),
-          blurRadius: 17,
-          offset: const Offset(0, 8),
-        ),
-      ],
     ),
-    child: Icon(Icons.apartment_rounded, color: Colors.white, size: size * .55),
   );
 }
 
@@ -54,27 +79,8 @@ class BmSoftCard extends StatelessWidget {
   final Widget child;
   final EdgeInsetsGeometry padding;
   @override
-  Widget build(BuildContext context) => Container(
-    decoration: BoxDecoration(
-      borderRadius: BorderRadius.circular(14),
-      boxShadow: [
-        BoxShadow(
-          color: BmColors.navy.withValues(alpha: .07),
-          blurRadius: 8,
-          offset: const Offset(0, 3),
-        ),
-      ],
-    ),
-    child: Material(
-      color: Colors.white,
-      clipBehavior: Clip.antiAlias,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(14),
-        side: const BorderSide(color: Color(0xFFE4EBF9)),
-      ),
-      child: Padding(padding: padding, child: child),
-    ),
-  );
+  Widget build(BuildContext context) =>
+      EmployeeGlassPanel(padding: padding, radius: 19, child: child);
 }
 
 class BmPrimaryButton extends StatelessWidget {
@@ -89,37 +95,34 @@ class BmPrimaryButton extends StatelessWidget {
   final IconData icon;
   @override
   Widget build(BuildContext context) => Opacity(
-    opacity: onPressed == null ? .5 : 1,
-    child: DecoratedBox(
-      decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(16),
-        gradient: const LinearGradient(colors: [BmColors.cyan, BmColors.blue]),
-        boxShadow: [
-          BoxShadow(
-            color: BmColors.blue.withValues(alpha: .25),
-            blurRadius: 16,
-            offset: const Offset(0, 8),
-          ),
-        ],
-      ),
+    opacity: onPressed == null ? .56 : 1,
+    child: EmployeeGlassLens(
+      radius: 26,
       child: EmployeePressable(
+        radius: BorderRadius.circular(26),
         onTap: onPressed,
-        child: SizedBox(
-          height: 52,
-          child: Row(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              Text(
-                label,
-                style: const TextStyle(
-                  color: Colors.white,
-                  fontWeight: FontWeight.bold,
-                  fontSize: 15,
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(minHeight: 52),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                Flexible(
+                  child: Text(
+                    label,
+                    textAlign: TextAlign.center,
+                    style: const TextStyle(
+                      color: Colors.white,
+                      fontWeight: FontWeight.bold,
+                      fontSize: 15,
+                    ),
+                  ),
                 ),
-              ),
-              const SizedBox(width: 9),
-              Icon(icon, color: Colors.white),
-            ],
+                const SizedBox(width: 9),
+                Icon(icon, color: Colors.white),
+              ],
+            ),
           ),
         ),
       ),
@@ -141,56 +144,51 @@ class BmModuleHero extends StatelessWidget {
   final Color accent;
 
   @override
-  Widget build(BuildContext context) => Container(
-    margin: const EdgeInsets.fromLTRB(14, 8, 14, 15),
-    padding: const EdgeInsets.all(21),
-    decoration: BoxDecoration(
-      gradient: LinearGradient(
-        colors: [BmColors.navy, Color.lerp(BmColors.blue, accent, .55)!],
-      ),
-      borderRadius: BorderRadius.circular(25),
-      boxShadow: [
-        BoxShadow(
-          color: accent.withValues(alpha: .22),
-          offset: const Offset(0, 10),
-          blurRadius: 22,
-        ),
-      ],
-    ),
-    child: Row(
-      children: [
-        Container(
-          width: 57,
-          height: 57,
-          decoration: BoxDecoration(
-            color: Colors.white.withValues(alpha: .14),
-            borderRadius: BorderRadius.circular(18),
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.fromLTRB(14, 8, 14, 15),
+    child: EmployeeGlassPanel(
+      radius: 23,
+      raised: true,
+      padding: const EdgeInsets.all(18),
+      child: Row(
+        children: [
+          SizedBox(
+            width: 54,
+            height: 54,
+            child: EmployeeGlassPanel(
+              tint: Color.lerp(EmployeeGlass.ice, accent, .22)!,
+              radius: 16,
+              child: Icon(
+                icon,
+                size: 29,
+                color: EmployeeGlass.readableAccent(accent),
+              ),
+            ),
           ),
-          child: Icon(icon, size: 31, color: Colors.white),
-        ),
-        const SizedBox(width: 14),
-        Expanded(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                title,
-                style: const TextStyle(
-                  color: Colors.white,
-                  fontWeight: FontWeight.w900,
-                  fontSize: 19,
+          const SizedBox(width: 14),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  title,
+                  style: const TextStyle(
+                    color: BmColors.navy,
+                    fontWeight: FontWeight.w900,
+                    fontSize: 19,
+                  ),
                 ),
-              ),
-              const SizedBox(height: 5),
-              Text(
-                subtitle,
-                maxLines: 3,
-                style: const TextStyle(color: Colors.white70, fontSize: 12),
-              ),
-            ],
+                const SizedBox(height: 5),
+                Text(
+                  subtitle,
+                  maxLines: 3,
+                  style: const TextStyle(color: BmColors.muted, fontSize: 12),
+                ),
+              ],
+            ),
           ),
-        ),
-      ],
+        ],
+      ),
     ),
   );
 }
@@ -208,12 +206,29 @@ class BmStatusChip extends StatelessWidget {
   Widget build(BuildContext context) => Container(
     padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 5),
     decoration: BoxDecoration(
-      color: color.withValues(alpha: .12),
       borderRadius: BorderRadius.circular(20),
+      gradient: LinearGradient(
+        colors: [
+          Colors.white,
+          Color.alphaBlend(color.withValues(alpha: .16), EmployeeGlass.pearl),
+        ],
+      ),
+      border: Border.all(color: Colors.white, width: 1),
+      boxShadow: [
+        BoxShadow(
+          color: color.withValues(alpha: .09),
+          blurRadius: 5,
+          offset: const Offset(0, 2),
+        ),
+      ],
     ),
     child: Text(
       label,
-      style: TextStyle(fontSize: 11, fontWeight: FontWeight.w800, color: color),
+      style: TextStyle(
+        fontSize: 11,
+        fontWeight: FontWeight.w800,
+        color: EmployeeGlass.readableAccent(color),
+      ),
     ),
   );
 }
@@ -258,17 +273,53 @@ class BmDashboard extends StatefulWidget {
 class _BmDashboardState extends State<BmDashboard> with WidgetsBindingObserver {
   final shell = GlobalKey<ScaffoldState>();
   Future<Map<String, dynamic>>? summary, today, upcoming, leads;
-  late final inbox = EmployeeInboxSync(widget.api);
+  late final inbox = EmployeeInboxSync(widget.api, onBanner: _showBanner);
   final alerts = EmployeeNativeAlerts.instance;
   String? _alertSession;
   late final push = EmployeePushBridge(
     widget.api,
     onWake: () => inbox.refresh(changed: true),
     onTap: _pushTap,
+    onBanner: _showBanner,
   );
   int tab = 0;
   bool resumed = true, pushNavigating = false, loggingOut = false;
   String? pendingNotification;
+  EmployeeAlertHint? _banner;
+  String? _bannerModule;
+  Timer? _bannerTimer;
+
+  void _clearBanner() {
+    _bannerTimer?.cancel();
+    _bannerTimer = null;
+    _banner = null;
+    _bannerModule = null;
+  }
+
+  void _showBanner(EmployeeAlertHint hint, Map<String, dynamic> row) {
+    if (!mounted ||
+        !resumed ||
+        widget.api.sessionClosing ||
+        hint.project != widget.projectId ||
+        ModalRoute.of(context)?.isCurrent != true)
+      return;
+    _bannerTimer?.cancel();
+    setState(() {
+      _banner = hint;
+      _bannerModule = row['module']?.toString();
+    });
+    _bannerTimer = Timer(const Duration(seconds: 8), () {
+      if (mounted) setState(_clearBanner);
+    });
+  }
+
+  void _openBanner() {
+    final hint = _banner;
+    if (hint == null) return;
+    setState(_clearBanner);
+    _pushTap(hint.id, hint.project);
+  }
+
   int? pendingProject;
   Set<String> get permissions =>
       listOf(widget.profile['permissions']).map((e) => e.toString()).toSet();
@@ -325,6 +376,7 @@ class _BmDashboardState extends State<BmDashboard> with WidgetsBindingObserver {
     if (state == AppLifecycleState.paused ||
         state == AppLifecycleState.hidden) {
       resumed = false;
+      _clearBanner();
       inbox.stop();
       alerts.pause(_alertSession);
       push.pause();
@@ -346,6 +398,7 @@ class _BmDashboardState extends State<BmDashboard> with WidgetsBindingObserver {
     super.didUpdateWidget(old);
     if (old.projectId != widget.projectId || old.profile != widget.profile) {
       tab = 0;
+      _clearBanner();
       reload();
       _activateAlerts();
       inbox.start(widget.projectId);
@@ -357,6 +410,7 @@ class _BmDashboardState extends State<BmDashboard> with WidgetsBindingObserver {
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    _clearBanner();
     inbox.removeListener(_updateInbox);
     inbox.dispose();
     alerts.pause(_alertSession);
@@ -459,6 +513,13 @@ class _BmDashboardState extends State<BmDashboard> with WidgetsBindingObserver {
       page: BmSettings(
         enabled: widget.biometricsEnabled,
         onChanged: widget.onBiometricsChanged,
+        profile: objectOf(widget.profile['user']),
+        onSignOut: logout,
+        projectName: listOf(widget.profile['projects'])
+            .map(objectOf)
+            .where((p) => numberOf(p['id']) == widget.projectId)
+            .map((p) => p['name'].toString())
+            .firstOrNull,
       ),
     ),
   );
@@ -470,7 +531,10 @@ class _BmDashboardState extends State<BmDashboard> with WidgetsBindingObserver {
         ) ||
         !mounted)
       return;
-    setState(() => loggingOut = true);
+    setState(() {
+      loggingOut = true;
+      _clearBanner();
+    });
     inbox.stop();
     push.pause();
     await widget.onLogout();
@@ -534,8 +598,10 @@ class _BmDashboardState extends State<BmDashboard> with WidgetsBindingObserver {
     Color color,
     VoidCallback? action,
   ) => Expanded(
-    child: BmSoftCard(
-      padding: EdgeInsets.zero,
+    child: EmployeeGlassPanel(
+      radius: 20,
+      tint: Color.lerp(EmployeeGlass.ice, color, .12)!,
+      raised: true,
       child: InkWell(
         onTap: action,
         child: Padding(
@@ -545,11 +611,11 @@ class _BmDashboardState extends State<BmDashboard> with WidgetsBindingObserver {
               Container(
                 width: 38,
                 height: 38,
-                decoration: BoxDecoration(
-                  color: color.withValues(alpha: .13),
-                  borderRadius: BorderRadius.circular(11),
+                decoration: EmployeeGlass.surface(
+                  radius: 12,
+                  tint: Color.lerp(EmployeeGlass.ice, color, .19)!,
                 ),
-                child: Icon(icon, color: color),
+                child: Icon(icon, color: EmployeeGlass.readableAccent(color)),
               ),
               const SizedBox(width: 8),
               Expanded(
@@ -594,9 +660,9 @@ class _BmDashboardState extends State<BmDashboard> with WidgetsBindingObserver {
   Widget projectPicker(List<Map<String, dynamic>> projects, String name) =>
       Padding(
         padding: const EdgeInsets.fromLTRB(14, 5, 14, 8),
-        child: Material(
-          color: const Color(0xFFDDEBFC),
-          borderRadius: BorderRadius.circular(12),
+        child: EmployeeGlassPanel(
+          radius: 18,
+          raised: true,
           child: PopupMenuButton<int>(
             tooltip: 'Switch project',
             enabled: projects.length > 1,
@@ -908,7 +974,7 @@ class _BmDashboardState extends State<BmDashboard> with WidgetsBindingObserver {
           );
     return Scaffold(
       key: shell,
-      backgroundColor: BmColors.background,
+      backgroundColor: Colors.transparent,
       appBar: AppBar(
         title: const Row(
           children: [
@@ -958,22 +1024,29 @@ class _BmDashboardState extends State<BmDashboard> with WidgetsBindingObserver {
           ),
         ],
       ),
+      drawerScrimColor: const Color(0x350D315E),
       drawer: Drawer(
-        backgroundColor: const Color(0xFFF7FAFF),
-        shape: const RoundedRectangleBorder(
-          borderRadius: BorderRadius.horizontal(right: Radius.circular(27)),
-        ),
-        child: SafeArea(
+        width: MediaQuery.sizeOf(context).width.clamp(0, 420).toDouble() * .90,
+        backgroundColor: Colors.transparent,
+        elevation: 0,
+        shape: const RoundedRectangleBorder(),
+        child: EmployeeCurvedDrawer(
           child: Column(
             children: [
               Container(
                 margin: const EdgeInsets.fromLTRB(12, 9, 12, 12),
-                decoration: BoxDecoration(
-                  borderRadius: BorderRadius.circular(17),
-                  color: const Color(0xFFE8F0FF),
-                ),
+                decoration: EmployeeGlass.surface(radius: 21, strong: true),
                 child: ListTile(
-                  leading: const BmLogo(size: 38),
+                  leading: CircleAvatar(
+                    backgroundColor: EmployeeGlass.ice,
+                    child: Text(
+                      _initials(name),
+                      style: const TextStyle(
+                        color: BmColors.navy,
+                        fontWeight: FontWeight.w900,
+                      ),
+                    ),
+                  ),
                   title: Text(
                     name,
                     style: const TextStyle(fontWeight: FontWeight.w900),
@@ -988,14 +1061,15 @@ class _BmDashboardState extends State<BmDashboard> with WidgetsBindingObserver {
               ),
               Expanded(
                 child: ListView(
-                  padding: const EdgeInsets.fromLTRB(8, 0, 8, 8),
+                  padding: const EdgeInsets.fromLTRB(4, 0, 6, 8),
                   children:
                       <Widget>[
                             ListTile(
                               leading: const Icon(Icons.home_outlined),
                               title: const Text('Dashboard'),
                               selected: tab == 0,
-                              selectedTileColor: const Color(0xFFE8F0FF),
+                              selectedTileColor: Colors.transparent,
+                              selectedColor: Colors.white,
                               shape: RoundedRectangleBorder(
                                 borderRadius: BorderRadius.circular(13),
                               ),
@@ -1009,7 +1083,8 @@ class _BmDashboardState extends State<BmDashboard> with WidgetsBindingObserver {
                                 leading: const Icon(Icons.assignment_outlined),
                                 title: const Text('My Tasks'),
                                 selected: tab == 1,
-                                selectedTileColor: const Color(0xFFE8F0FF),
+                                selectedTileColor: Colors.transparent,
+                                selectedColor: Colors.white,
                                 shape: RoundedRectangleBorder(
                                   borderRadius: BorderRadius.circular(13),
                                 ),
@@ -1022,7 +1097,8 @@ class _BmDashboardState extends State<BmDashboard> with WidgetsBindingObserver {
                               leading: const Icon(Icons.access_time),
                               title: const Text('Attendance'),
                               selected: tab == 2,
-                              selectedTileColor: const Color(0xFFE8F0FF),
+                              selectedTileColor: Colors.transparent,
+                              selectedColor: Colors.white,
                               shape: RoundedRectangleBorder(
                                 borderRadius: BorderRadius.circular(13),
                               ),
@@ -1031,6 +1107,17 @@ class _BmDashboardState extends State<BmDashboard> with WidgetsBindingObserver {
                                 select(2);
                               },
                             ),
+                            if (canLeads)
+                              ListTile(
+                                leading: const Icon(Icons.people_outline),
+                                title: const Text('My Leads'),
+                                selected: tab == 3,
+                                selectedColor: Colors.white,
+                                onTap: () {
+                                  Navigator.pop(context);
+                                  select(3);
+                                },
+                              ),
                             ListTile(
                               leading: const Icon(Icons.notifications_none),
                               title: const Text('Notifications'),
@@ -1039,7 +1126,9 @@ class _BmDashboardState extends State<BmDashboard> with WidgetsBindingObserver {
                                 notifications();
                               },
                             ),
-                            for (final item in widget.modules)
+                            for (final item in widget.modules.where(
+                              (item) => item.route != 'crm/leads',
+                            ))
                               ListTile(
                                 leading: Icon(item.icon),
                                 title: Text(item.title),
@@ -1092,7 +1181,14 @@ class _BmDashboardState extends State<BmDashboard> with WidgetsBindingObserver {
                           .map(
                             (entry) => EmployeeMenuEntrance(
                               index: entry.key,
-                              child: entry.value,
+                              child:
+                                  entry.value is ListTile &&
+                                      (entry.value as ListTile).selected
+                                  ? EmployeeGlassLens(
+                                      radius: 25,
+                                      child: entry.value,
+                                    )
+                                  : entry.value,
                             ),
                           )
                           .toList(),
@@ -1103,8 +1199,18 @@ class _BmDashboardState extends State<BmDashboard> with WidgetsBindingObserver {
         ),
       ),
       bottomNavigationBar: EmployeeAnimatedNavigation(
-        selectedIndex: tab,
-        onSelected: select,
+        selectedIndex: tab == 2
+            ? 3
+            : tab == 3
+            ? 2
+            : tab,
+        onSelected: (i) => select(
+          i == 2
+              ? 3
+              : i == 3
+              ? 2
+              : i,
+        ),
         destinations: [
           const EmployeeNavDestination(
             label: 'Home',
@@ -1117,16 +1223,16 @@ class _BmDashboardState extends State<BmDashboard> with WidgetsBindingObserver {
             selectedIcon: Icons.assignment_rounded,
             enabled: canTasks,
           ),
-          const EmployeeNavDestination(
-            label: 'Attendance',
-            icon: Icons.access_time,
-            selectedIcon: Icons.watch_later_rounded,
-          ),
           EmployeeNavDestination(
             label: 'Leads',
             icon: Icons.people_outline,
             selectedIcon: Icons.people_rounded,
             enabled: canLeads,
+          ),
+          const EmployeeNavDestination(
+            label: 'Attendance',
+            icon: Icons.access_time,
+            selectedIcon: Icons.watch_later_rounded,
           ),
           const EmployeeNavDestination(label: 'More', icon: Icons.more_horiz),
         ],
@@ -1135,6 +1241,33 @@ class _BmDashboardState extends State<BmDashboard> with WidgetsBindingObserver {
         bottom: false,
         child: Column(
           children: [
+            AnimatedSwitcher(
+              duration: EmployeeMotion.duration(
+                context,
+                const Duration(milliseconds: 220),
+              ),
+              transitionBuilder: (child, animation) => SizeTransition(
+                sizeFactor: animation,
+                alignment: Alignment.topCenter,
+                child: FadeTransition(opacity: animation, child: child),
+              ),
+              child: _banner == null
+                  ? const SizedBox.shrink()
+                  : Padding(
+                      key: ValueKey(_banner!.key),
+                      padding: const EdgeInsets.fromLTRB(12, 5, 12, 4),
+                      child: EmployeeNotificationPanel(
+                        priority: _banner!.priority,
+                        title: _banner!.title,
+                        message: _banner!.message,
+                        module: _bannerModule,
+                        compact: true,
+                        unread: true,
+                        onTap: _openBanner,
+                        onDismiss: () => setState(_clearBanner),
+                      ),
+                    ),
+            ),
             projectPicker(projects, projectName),
             if (loggingOut) const LinearProgressIndicator(),
             Expanded(
@@ -1168,7 +1301,17 @@ class _BmDashboardState extends State<BmDashboard> with WidgetsBindingObserver {
 }
 
 class BmSettings extends StatefulWidget {
-  const BmSettings({super.key, required this.enabled, required this.onChanged});
+  const BmSettings({
+    super.key,
+    required this.enabled,
+    required this.onChanged,
+    this.profile = const {},
+    this.onSignOut,
+    this.projectName,
+  });
+  final Map<String, dynamic> profile;
+  final VoidCallback? onSignOut;
+  final String? projectName;
   final bool enabled;
   final Future<void> Function(bool) onChanged;
   @override
@@ -1201,11 +1344,55 @@ class _BmSettingsState extends State<BmSettings> {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-    backgroundColor: BmColors.background,
+    backgroundColor: Colors.transparent,
     appBar: AppBar(title: const Text('Settings')),
     body: ListView(
       padding: const EdgeInsets.all(18),
       children: [
+        if (widget.profile.isNotEmpty)
+          BmSoftCard(
+            child: Row(
+              children: [
+                CircleAvatar(
+                  radius: 28,
+                  backgroundColor: EmployeeGlass.ice,
+                  child: Text(
+                    _initials('${widget.profile['name'] ?? 'Employee'}'),
+                    style: const TextStyle(
+                      fontSize: 19,
+                      fontWeight: FontWeight.w900,
+                      color: BmColors.navy,
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 14),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        '${widget.profile['name'] ?? 'Employee'}',
+                        style: const TextStyle(
+                          fontSize: 19,
+                          fontWeight: FontWeight.w900,
+                        ),
+                      ),
+                      if (widget.profile['email'] != null)
+                        Text(
+                          '${widget.profile['email']}',
+                          style: const TextStyle(color: BmColors.muted),
+                        ),
+                      if (widget.projectName != null)
+                        Text(
+                          'Project: ${widget.projectName}',
+                          style: const TextStyle(color: BmColors.muted),
+                        ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
         const SizedBox(height: 12),
         const Text(
           'Security & sign in',
@@ -1252,6 +1439,75 @@ class _BmSettingsState extends State<BmSettings> {
                 ),
               ),
             ],
+          ),
+        ),
+        const SizedBox(height: 14),
+        BmSoftCard(
+          padding: EdgeInsets.zero,
+          child: ListTile(
+            leading: const Icon(
+              Icons.notifications_outlined,
+              color: BmColors.blue,
+            ),
+            title: const Text(
+              'Notifications',
+              style: TextStyle(fontWeight: FontWeight.w900),
+            ),
+            subtitle: const Text(
+              'Manage priority, sound and vibration in device settings.',
+            ),
+            trailing: const Icon(Icons.chevron_right),
+            onTap: () async {
+              try {
+                final opened = await const MethodChannel(
+                  'smart_erp/employee_feedback',
+                ).invokeMethod<bool>('openNotificationSettings');
+                if (opened == true) return;
+              } catch (_) {}
+              if (mounted)
+                EmployeeFeedback.toast(
+                  context,
+                  'Open Smart ERP notification settings on your device.',
+                );
+            },
+          ),
+        ),
+        const SizedBox(height: 10),
+        const BmSoftCard(
+          padding: EdgeInsets.zero,
+          child: ListTile(
+            leading: Icon(Icons.auto_awesome_outlined, color: BmColors.blue),
+            title: Text(
+              'Liquid Glass',
+              style: TextStyle(fontWeight: FontWeight.w900),
+            ),
+            subtitle: Text(
+              'High contrast · Reduced motion follows device settings',
+            ),
+          ),
+        ),
+        if (widget.onSignOut != null) ...[
+          const SizedBox(height: 18),
+          EmployeeGlassPanel(
+            tint: const Color(0xFFF8DEE4),
+            child: TextButton.icon(
+              onPressed: widget.onSignOut,
+              icon: const Icon(Icons.logout, color: EmployeeGlass.red),
+              label: const Text(
+                'Sign out',
+                style: TextStyle(
+                  color: EmployeeGlass.red,
+                  fontWeight: FontWeight.w800,
+                ),
+              ),
+            ),
+          ),
+        ],
+        const SizedBox(height: 26),
+        const Center(
+          child: Text(
+            'Smart ERP',
+            style: TextStyle(fontWeight: FontWeight.w900, color: BmColors.navy),
           ),
         ),
       ],

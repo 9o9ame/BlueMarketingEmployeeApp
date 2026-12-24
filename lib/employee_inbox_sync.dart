@@ -20,11 +20,13 @@ class EmployeeInboxSync extends ChangeNotifier {
     this.api, {
     EmployeeAlertLedger? ledger,
     Future<void> Function(String, EmployeeAlertHint, int)? onAlert,
+    this.onBanner,
   }) : ledger = ledger ?? EmployeeNativeAlerts.instance.ledger,
        onAlert = onAlert ?? EmployeeNativeAlerts.instance.show;
   final EmployeeAlertLedger ledger;
   final Future<void> Function(String, EmployeeAlertHint, int) onAlert;
   final ApiClient api;
+  final void Function(EmployeeAlertHint, Map<String, dynamic>)? onBanner;
   int? projectId, unread;
   String? _session;
   WebSocket? _socket;
@@ -93,14 +95,21 @@ class EmployeeInboxSync extends ChangeNotifier {
       );
       if (!_valid(g)) return;
       unread = numberOf(objectOf(r['meta'])['unread_count']);
-      final fresh = ledger.observe(
-        _session!,
-        projectId!,
-        listOf(r['data']).map(objectOf),
-      );
+      final rows = listOf(r['data']).map(objectOf).toList();
+      final fresh = ledger.observe(_session!, projectId!, rows);
+      // Preserve one alert for a batch; prefer highest priority for the
+      // visible heads-up banner and native channel.
+      fresh.sort((a, b) => b.priority.index.compareTo(a.priority.index));
       notifyListeners();
-      if (fresh.isNotEmpty && _valid(g))
-        await onAlert(_session!, fresh.first, fresh.length);
+      if (fresh.isNotEmpty && _valid(g)) {
+        final hint = fresh.first;
+        final row = rows.firstWhere(
+          (r) => r['id']?.toString() == hint.id,
+          orElse: () => {},
+        );
+        if (row.isNotEmpty) onBanner?.call(hint, row);
+        await onAlert(_session!, hint, fresh.length);
+      }
     } catch (_) {
       if (_valid(g)) {
         unread = null;
@@ -231,12 +240,14 @@ class EmployeePushBridge {
     required this.onTap,
     EmployeeAlertLedger? ledger,
     Future<void> Function(String, EmployeeAlertHint, int)? onAlert,
+    this.onBanner,
   }) : ledger = ledger ?? EmployeeNativeAlerts.instance.ledger,
        onAlert = onAlert ?? EmployeeNativeAlerts.instance.show;
   final EmployeeAlertLedger ledger;
   final Future<void> Function(String, EmployeeAlertHint, int) onAlert;
   static ({String id, int project, String token})? pendingTap;
   final ApiClient api;
+  final void Function(EmployeeAlertHint, Map<String, dynamic>)? onBanner;
   final VoidCallback onWake;
   final void Function(String id, int project) onTap;
   StreamSubscription<String>? _token;
@@ -351,7 +362,8 @@ class EmployeePushBridge {
           verified.key == hint.key &&
           row['read_at'] == null &&
           ledger.claim(_session!, hint)) {
-        await onAlert(_session!, hint, 1);
+        onBanner?.call(verified, row);
+        await onAlert(_session!, verified, 1);
       }
     } catch (_) {
       /* No unverified or revoked notification is displayed. */

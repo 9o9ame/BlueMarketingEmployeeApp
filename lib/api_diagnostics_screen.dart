@@ -116,7 +116,7 @@ class _ApiDiagnosticsScreenState extends State<ApiDiagnosticsScreen> {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-    backgroundColor: BmColors.background,
+    backgroundColor: Colors.transparent,
     appBar: AppBar(title: const Text('API Diagnostics')),
     body: ListView(padding: const EdgeInsets.all(16), children: [
       const BmModuleHero(

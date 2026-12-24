@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import 'employee_motion.dart';
+import 'employee_glass.dart';
 import 'live_employee_app.dart';
 import 'premium_design.dart';
 import 'employee_feedback.dart';
@@ -43,7 +44,7 @@ class _EmployeeAttendanceState extends State<EmployeeAttendance> {
       widget.api.call(
         'GET',
         'attendance/staff/history',
-        query: {...bounds, 'page': '$page', 'per_page': '20'},
+        query: {...bounds, 'page': '$page', 'per_page': '40'},
       ),
     ]);
     if (mounted) setState(() {});
@@ -90,7 +91,7 @@ class _EmployeeAttendanceState extends State<EmployeeAttendance> {
         final r = snap.data!,
             info = objectOf(r[0]['data']),
             stats = objectOf(r[1]['data']),
-            rows = listOf(r[2]['data']).map(objectOf);
+            rows = listOf(r[2]['data']).map(objectOf).toList();
         final last = numberOf(objectOf(r[2]['meta'])['last_page']) ?? 1,
             now = DateTime.now().toUtc().add(const Duration(hours: 5));
         return RefreshIndicator(
@@ -115,31 +116,35 @@ class _EmployeeAttendanceState extends State<EmployeeAttendance> {
               const Text(
                 'Attendance is recorded by the attendance machine. View your actual records here.',
               ),
-              Row(
-                children: [
-                  IconButton(
-                    tooltip: 'Previous month',
-                    onPressed: () => change(-1),
-                    icon: const Icon(Icons.chevron_left),
-                  ),
-                  Expanded(
-                    child: Text(
-                      '${const ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'][month.month - 1]} ${month.year}',
-                      textAlign: TextAlign.center,
-                      style: const TextStyle(fontWeight: FontWeight.w800),
+              EmployeeGlassPanel(
+                radius: 22,
+                child: Row(
+                  children: [
+                    IconButton(
+                      tooltip: 'Previous month',
+                      onPressed: () => change(-1),
+                      icon: const Icon(Icons.chevron_left),
                     ),
-                  ),
-                  IconButton(
-                    tooltip: 'Next month',
-                    onPressed:
-                        month.year < now.year ||
-                            month.year == now.year && month.month < now.month
-                        ? () => change(1)
-                        : null,
-                    icon: const Icon(Icons.chevron_right),
-                  ),
-                ],
+                    Expanded(
+                      child: Text(
+                        '${const ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'][month.month - 1]} ${month.year}',
+                        textAlign: TextAlign.center,
+                        style: const TextStyle(fontWeight: FontWeight.w800),
+                      ),
+                    ),
+                    IconButton(
+                      tooltip: 'Next month',
+                      onPressed:
+                          month.year < now.year ||
+                              month.year == now.year && month.month < now.month
+                          ? () => change(1)
+                          : null,
+                      icon: const Icon(Icons.chevron_right),
+                    ),
+                  ],
+                ),
               ),
+              const SizedBox(height: 10),
               BmSoftCard(
                 child: Row(
                   children: [
@@ -198,6 +203,33 @@ class _EmployeeAttendanceState extends State<EmployeeAttendance> {
                     Colors.red.shade700,
                   ),
                 ],
+              ),
+              const SizedBox(height: 14),
+              _AttendanceCalendar(
+                month: month,
+                rows: rows,
+                today: now,
+                completePage: last == 1,
+              ),
+              const SizedBox(height: 10),
+              const EmployeeGlassPanel(
+                radius: 18,
+                padding: EdgeInsets.all(9),
+                child: Row(
+                  children: [
+                    Icon(Icons.lock_outline, color: BmColors.navy, size: 19),
+                    SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        'Machine records · Read only',
+                        style: TextStyle(
+                          color: BmColors.navy,
+                          fontWeight: FontWeight.w800,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
               ),
               const SizedBox(height: 16),
               const Text(
@@ -274,6 +306,143 @@ class _EmployeeAttendanceState extends State<EmployeeAttendance> {
             appBar: AppBar(title: const Text('Attendance')),
             body: body,
           );
+  }
+}
+
+/// Month overview of actual server records only. No generated attendance,
+/// no inferred absence/late designation and no write controls.
+class _AttendanceCalendar extends StatelessWidget {
+  const _AttendanceCalendar({
+    required this.month,
+    required this.rows,
+    required this.today,
+    required this.completePage,
+  });
+  final DateTime month, today;
+  final List<Map<String, dynamic>> rows;
+  final bool completePage;
+  @override
+  Widget build(BuildContext context) {
+    final days = DateTime(month.year, month.month + 1, 0).day;
+    final start = DateTime(month.year, month.month, 1).weekday - 1;
+    final byDay = <int, bool>{};
+    for (final row in rows) {
+      final date = DateTime.tryParse('${row['date'] ?? ''}');
+      if (date != null &&
+          date.year == month.year &&
+          date.month == month.month) {
+        // Open if any punch on that date is still open.
+        byDay[date.day] =
+            (byDay[date.day] ?? true) && row['status'] == 'checked_out';
+      }
+    }
+    return BmSoftCard(
+      padding: const EdgeInsets.all(12),
+      child: Column(
+        children: [
+          Row(
+            children: [
+              for (final label in const [
+                'Mon',
+                'Tue',
+                'Wed',
+                'Thu',
+                'Fri',
+                'Sat',
+                'Sun',
+              ])
+                Expanded(
+                  child: Center(
+                    child: Text(
+                      label,
+                      style: const TextStyle(
+                        color: BmColors.navy,
+                        fontSize: 10,
+                        fontWeight: FontWeight.w800,
+                      ),
+                    ),
+                  ),
+                ),
+            ],
+          ),
+          const SizedBox(height: 7),
+          GridView.builder(
+            padding: EdgeInsets.zero,
+            shrinkWrap: true,
+            physics: const NeverScrollableScrollPhysics(),
+            gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+              crossAxisCount: 7,
+              mainAxisSpacing: 4,
+              crossAxisSpacing: 4,
+              childAspectRatio: 1.25,
+            ),
+            itemCount: start + days,
+            itemBuilder: (context, index) {
+              final day = index - start + 1;
+              if (day < 1) return const SizedBox.shrink();
+              final recorded = byDay.containsKey(day);
+              final done = byDay[day] == true;
+              final isToday =
+                  month.year == today.year &&
+                  month.month == today.month &&
+                  day == today.day;
+              final accent = recorded
+                  ? (done ? EmployeeGlass.green : EmployeeGlass.amber)
+                  : EmployeeGlass.muted;
+              final label = recorded
+                  ? (done ? 'Completed record' : 'Open record')
+                  : 'No record shown';
+              return Semantics(
+                label: '${month.month}/$day · $label',
+                child: EmployeeGlassPanel(
+                  radius: 8,
+                  tint: Color.lerp(
+                    EmployeeGlass.ice,
+                    accent,
+                    recorded ? .21 : .025,
+                  )!,
+                  child: Center(
+                    child: RichText(
+                      text: TextSpan(
+                        text: '$day',
+                        style: TextStyle(
+                          color: EmployeeGlass.readableAccent(accent),
+                          fontWeight: isToday
+                              ? FontWeight.w900
+                              : FontWeight.w600,
+                          fontSize: 13,
+                          decoration: isToday
+                              ? TextDecoration.underline
+                              : TextDecoration.none,
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              );
+            },
+          ),
+          const SizedBox(height: 8),
+          Wrap(
+            spacing: 8,
+            runSpacing: 4,
+            children: [
+              const BmStatusChip(
+                label: 'Completed',
+                color: EmployeeGlass.green,
+              ),
+              const BmStatusChip(label: 'Open', color: EmployeeGlass.amber),
+              BmStatusChip(
+                label: completePage
+                    ? 'No record shown'
+                    : 'Other days not on this page',
+                color: EmployeeGlass.muted,
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
   }
 }
 

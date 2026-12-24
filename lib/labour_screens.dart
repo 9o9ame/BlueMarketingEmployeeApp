@@ -90,7 +90,7 @@ class _LabourWorkspaceState extends State<LabourWorkspace> {
           ),
       ],
     ),
-    backgroundColor: BmColors.background,
+    backgroundColor: Colors.transparent,
     body: Column(
       children: [
         const BmModuleHero(

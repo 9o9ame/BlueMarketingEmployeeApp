@@ -51,7 +51,7 @@ class _ApprovalWorkspaceState extends State<ApprovalWorkspace> {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-    backgroundColor: BmColors.background,
+    backgroundColor: Colors.transparent,
     appBar: AppBar(title: const Text('Approvals')),
     body: Column(
       children: [

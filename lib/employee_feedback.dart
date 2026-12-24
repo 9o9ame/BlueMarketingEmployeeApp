@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter/foundation.dart';
 
 import 'employee_motion.dart';
+import 'employee_glass.dart';
 
 const employeeBrand = 'Smart Developer ERP';
 
@@ -20,18 +21,49 @@ class EmployeeFeedback {
       ..showSnackBar(
         SnackBar(
           behavior: SnackBarBehavior.floating,
-          backgroundColor: error
-              ? const Color(0xFFD92737)
-              : const Color(0xFF008A6D),
-          content: Row(
-            children: [
-              Icon(
-                error ? Icons.error_outline : Icons.check_circle_outline,
-                color: Colors.white,
+          margin: const EdgeInsets.fromLTRB(12, 8, 12, 10),
+          backgroundColor: Colors.transparent,
+          elevation: 0,
+          padding: EdgeInsets.zero,
+          content: EmployeeGlassLens(
+            radius: 20,
+            gradient: LinearGradient(
+              colors: error
+                  ? const [Color(0xFFAC2436), Color(0xFF88182D)]
+                  : const [Color(0xFF00765F), Color(0xFF005B48)],
+            ),
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(13, 7, 5, 7),
+              child: Row(
+                children: [
+                  Icon(
+                    error ? Icons.error_outline : Icons.check_circle_rounded,
+                    color: Colors.white,
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Text(
+                      message,
+                      style: const TextStyle(
+                        color: Colors.white,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                  ),
+                  IconButton(
+                    tooltip: 'Dismiss message',
+                    onPressed: () =>
+                        ScaffoldMessenger.maybeOf(context)
+                            ?.hideCurrentSnackBar(),
+                    icon: const Icon(
+                      Icons.close,
+                      color: Colors.white,
+                      size: 20,
+                    ),
+                  ),
+                ],
               ),
-              const SizedBox(width: 10),
-              Expanded(child: Text(message)),
-            ],
+            ),
           ),
         ),
       );
@@ -43,7 +75,7 @@ class EmployeeFeedback {
         'Please confirm',
         message,
         Icons.help_outline,
-        const Color(0xFF1259F4),
+        EmployeeGlass.cobalt,
         confirm: true,
       ) ??
       false;
@@ -51,11 +83,13 @@ class EmployeeFeedback {
     if (!context.mounted) return;
     try {
       await HapticFeedback.mediumImpact();
-      await SystemSound.play(
-        defaultTargetPlatform == TargetPlatform.android
-            ? SystemSoundType.click
-            : SystemSoundType.alert,
-      );
+      if (defaultTargetPlatform == TargetPlatform.android) {
+        final played = await const MethodChannel('smart_erp/employee_feedback')
+            .invokeMethod<bool>('playError');
+        if (played != true) await SystemSound.play(SystemSoundType.alert);
+      } else {
+        await SystemSound.play(SystemSoundType.alert);
+      }
     } catch (_) {}
     if (!context.mounted) return;
     toast(context, error.toString(), error: true);
@@ -64,13 +98,25 @@ class EmployeeFeedback {
       'Please check',
       error.toString(),
       Icons.error_outline,
-      const Color(0xFFD92737),
+      EmployeeGlass.red,
     );
   }
 
   static void success(BuildContext context, String message) {
     HapticFeedback.lightImpact();
     toast(context, message);
+  }
+
+  static Future<void> completion(BuildContext context, String message) async {
+    if (!context.mounted) return;
+    success(context, message);
+    await _dialog(
+      context,
+      'Task completed',
+      message,
+      Icons.check_circle_rounded,
+      EmployeeGlass.green,
+    );
   }
 
   static Future<bool?> _dialog(
@@ -101,22 +147,92 @@ class EmployeeFeedback {
               child: child,
             ),
           ),
-    pageBuilder: (ctx, _, __) => AlertDialog(
-      icon: Icon(icon, size: 52, color: color),
-      title: Text(title),
-      content: Text(message, textAlign: TextAlign.center),
-      actions: [
-        if (confirm)
-          TextButton(
-            onPressed: () => Navigator.pop(ctx, false),
-            child: const Text('Cancel'),
+    pageBuilder: (ctx, _, __) => Dialog(
+      elevation: 0,
+      backgroundColor: Colors.transparent,
+      insetPadding: const EdgeInsets.symmetric(horizontal: 22, vertical: 22),
+      child: EmployeeGlassPanel(
+        radius: 30,
+        blur: true,
+        raised: true,
+        tint: Color.lerp(EmployeeGlass.ice, color, .10)!,
+        padding: const EdgeInsets.all(21),
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              SizedBox(
+                width: 79,
+                height: 79,
+                child: EmployeeGlassLens(
+                  radius: 40,
+                  gradient: RadialGradient(
+                    center: const Alignment(-.55, -.5),
+                    colors: [
+                      Color.lerp(color, Colors.white, .38)!,
+                      color,
+                      Color.lerp(color, EmployeeGlass.ink, .32)!,
+                    ],
+                  ),
+                  child: Icon(icon, size: 45, color: Colors.white),
+                ),
+              ),
+              const SizedBox(height: 16),
+              Text(
+                title,
+                textAlign: TextAlign.center,
+                style: const TextStyle(
+                  fontSize: 23,
+                  fontWeight: FontWeight.w900,
+                  color: EmployeeGlass.ink,
+                ),
+              ),
+              const SizedBox(height: 8),
+              Text(
+                message,
+                textAlign: TextAlign.center,
+                style: const TextStyle(fontSize: 15, color: EmployeeGlass.ink),
+              ),
+              const SizedBox(height: 20),
+              Row(
+                children: [
+                  if (confirm) ...[
+                    Expanded(
+                      child: OutlinedButton(
+                        onPressed: () => Navigator.pop(ctx, false),
+                        child: const Text('Cancel'),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                  ],
+                  Expanded(
+                    child: EmployeeGlassLens(
+                      radius: 22,
+                      gradient: LinearGradient(
+                        colors: [
+                          color,
+                          Color.lerp(color, EmployeeGlass.ink, .20)!,
+                        ],
+                      ),
+                      child: TextButton(
+                        style: TextButton.styleFrom(
+                          foregroundColor: Colors.white,
+                          minimumSize: const Size(0, 48),
+                        ),
+                        onPressed: () => Navigator.pop(ctx, true),
+                        child: Text(
+                          confirm ? 'Confirm' : 'OK',
+                          style: const TextStyle(fontWeight: FontWeight.w900),
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ],
           ),
-        FilledButton(
-          style: FilledButton.styleFrom(backgroundColor: color),
-          onPressed: () => Navigator.pop(ctx, true),
-          child: Text(confirm ? 'Confirm' : 'OK'),
         ),
-      ],
+      ),
     ),
   );
 }

@@ -17,7 +17,7 @@ class StockWorkspace extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Scaffold(
     appBar: AppBar(title: const Text('Stock workspace')),
-    backgroundColor: BmColors.background,
+    backgroundColor: Colors.transparent,
     body: ListView(padding: const EdgeInsets.all(16), children: [
       const BmModuleHero(title: 'Stock & Inventory',
         subtitle: 'Inventory catalogue, movements and reports',
@@ -93,7 +93,7 @@ class _StockRecordsState extends State<StockRecords> {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-    backgroundColor: BmColors.background,
+    backgroundColor: Colors.transparent,
     appBar: AppBar(title: Text(widget.title)),
     body: Column(children: [
       BmModuleHero(title: widget.title,

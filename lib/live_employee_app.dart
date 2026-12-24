@@ -15,6 +15,11 @@ import 'project_reports.dart';
 import 'premium_design.dart';
 import 'employee_feedback.dart';
 import 'employee_motion.dart';
+import 'employee_glass.dart';
+import 'employee_task_clock.dart';
+
+import 'package:flutter/services.dart';
+
 import 'employee_launcher_branding.dart';
 import 'employee_attendance.dart';
 import 'employee_alerts.dart';
@@ -63,7 +68,11 @@ class ApiClient {
       await call(
         'POST',
         'devices',
-        data: {'token': deviceToken, 'platform': 'android'},
+        data: {
+          'token': deviceToken,
+          'platform': 'android',
+          'notification_channel_version': 2,
+        },
       );
     });
     _deviceRegistration = job;
@@ -108,7 +117,12 @@ class ApiClient {
     if (endpoint != 'auth/me' && endpoint != 'auth/logout') {
       _checkUnauthorized(response, requestToken);
     }
-    return _decode(response);
+    final decoded = _decode(response);
+    if (endpoint == 'tasks' ||
+        RegExp(r'^tasks/\d+(?:/(?:timer|status))?$').hasMatch(endpoint)) {
+      EmployeeTaskReceipt.stamp(decoded);
+    }
+    return decoded;
   }
 
   Future<Map<String, dynamic>> multipart(
@@ -234,10 +248,12 @@ List<ModuleLink> allowedModules(
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
   EmployeeNativeAlerts.instance.initialize();
-  runApp(EmployeeLauncherBrandingScope(
-    branding: EmployeeLauncherBranding(apiHost),
-    child: const BlueMarketingLiveApp(),
-  ));
+  runApp(
+    EmployeeLauncherBrandingScope(
+      branding: EmployeeLauncherBranding(apiHost),
+      child: const BlueMarketingLiveApp(),
+    ),
+  );
 }
 
 class BlueMarketingLiveApp extends StatefulWidget {
@@ -667,47 +683,121 @@ class _BlueMarketingLiveAppState extends State<BlueMarketingLiveApp>
     navigatorKey: navigatorKey,
     title: employeeBrand,
     debugShowCheckedModeBanner: false,
+    builder: (context, child) => Stack(
+      fit: StackFit.expand,
+      children: [const EmployeeGlassBackdrop(), if (child != null) child],
+    ),
     theme: ThemeData(
       useMaterial3: true,
-      colorScheme: ColorScheme.fromSeed(seedColor: BmColors.blue),
-      scaffoldBackgroundColor: BmColors.background,
+      fontFamily: 'Roboto',
+      colorScheme: ColorScheme.fromSeed(seedColor: BmColors.blue).copyWith(
+        primary: BmColors.blue,
+        onPrimary: Colors.white,
+        surface: EmployeeGlass.pearl,
+        onSurface: BmColors.navy,
+        onSurfaceVariant: BmColors.muted,
+        error: EmployeeGlass.red,
+        onError: Colors.white,
+        primaryContainer: const Color(0xFFB9D9FD),
+        onPrimaryContainer: BmColors.navy,
+        secondaryContainer: const Color(0xFFD2E7FB),
+        onSecondaryContainer: BmColors.navy,
+      ),
+      scaffoldBackgroundColor: Colors.transparent,
+      canvasColor: EmployeeGlass.pearl,
+      textTheme: ThemeData.light(useMaterial3: true).textTheme
+          .apply(bodyColor: BmColors.navy, displayColor: BmColors.navy),
+      iconTheme: const IconThemeData(color: BmColors.navy),
+      dividerColor: const Color(0xFF9EB9D7),
+      dialogTheme: DialogThemeData(
+        backgroundColor: EmployeeGlass.pearl,
+        surfaceTintColor: Colors.transparent,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(28),
+          side: const BorderSide(color: Colors.white, width: 2),
+        ),
+        titleTextStyle: const TextStyle(
+          color: BmColors.navy,
+          fontWeight: FontWeight.w900,
+          fontSize: 23,
+        ),
+        contentTextStyle: const TextStyle(color: BmColors.navy, fontSize: 15),
+      ),
+      popupMenuTheme: PopupMenuThemeData(
+        color: EmployeeGlass.pearl,
+        surfaceTintColor: Colors.transparent,
+        textStyle: const TextStyle(color: BmColors.navy),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
+      ),
+      bottomSheetTheme: const BottomSheetThemeData(
+        backgroundColor: EmployeeGlass.pearl,
+        surfaceTintColor: Colors.transparent,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.vertical(top: Radius.circular(32)),
+        ),
+      ),
+      chipTheme: ChipThemeData(
+        backgroundColor: const Color(0xFFEAF4FF),
+        selectedColor: const Color(0xFFB9D9FD),
+        labelStyle: const TextStyle(
+          fontFamily: 'Roboto',
+          color: BmColors.navy,
+          fontWeight: FontWeight.w700,
+        ),
+        secondaryLabelStyle: const TextStyle(
+          fontFamily: 'Roboto',
+          color: BmColors.navy,
+          fontWeight: FontWeight.w800,
+        ),
+        side: const BorderSide(color: Color(0xFFA4BFDA)),
+        shape: const StadiumBorder(),
+      ),
       appBarTheme: const AppBarTheme(
-        backgroundColor: Colors.white,
+        backgroundColor: Color(0xDAF1F8FF),
+        surfaceTintColor: Colors.transparent,
         foregroundColor: BmColors.navy,
+        systemOverlayStyle: SystemUiOverlayStyle.dark,
         elevation: 0,
         centerTitle: false,
         titleTextStyle: TextStyle(
+          fontFamily: 'Roboto',
           color: BmColors.navy,
           fontSize: 19,
           fontWeight: FontWeight.w800,
         ),
       ),
       cardTheme: CardThemeData(
-        color: Colors.white,
-        elevation: 1,
+        color: Color(0xE8F1F8FF),
+        surfaceTintColor: Colors.transparent,
+        elevation: 3,
         shadowColor: BmColors.navy.withValues(alpha: .10),
         margin: const EdgeInsets.symmetric(vertical: 5, horizontal: 7),
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(19),
-          side: const BorderSide(color: Color(0xFFE7EBF5)),
+          side: const BorderSide(color: Colors.white, width: 1.4),
         ),
       ),
       filledButtonTheme: FilledButtonThemeData(
         style: FilledButton.styleFrom(
           backgroundColor: BmColors.blue,
           foregroundColor: Colors.white,
-          minimumSize: const Size(0, 45),
+          minimumSize: const Size(0, 49),
+          elevation: 4,
+          shadowColor: const Color(0x66064BB8),
+          side: const BorderSide(color: Color(0xFFADE2FF), width: 1.4),
           shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(14),
+            borderRadius: BorderRadius.circular(24),
           ),
         ),
       ),
       outlinedButtonTheme: OutlinedButtonThemeData(
         style: OutlinedButton.styleFrom(
           foregroundColor: BmColors.blue,
-          minimumSize: const Size(0, 44),
+          minimumSize: const Size(0, 46),
+          backgroundColor: const Color(0xEEF0F8FF),
+          side: const BorderSide(color: Color(0xFF91B4DA), width: 1.2),
           shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(14),
+            borderRadius: BorderRadius.circular(22),
           ),
         ),
       ),
@@ -723,19 +813,30 @@ class _BlueMarketingLiveAppState extends State<BlueMarketingLiveApp>
       ),
       inputDecorationTheme: InputDecorationTheme(
         filled: true,
-        fillColor: Colors.white,
-        border: OutlineInputBorder(borderRadius: BorderRadius.circular(14)),
+        fillColor: const Color(0xEAF3F9FF),
+        labelStyle: const TextStyle(
+          color: BmColors.muted,
+          fontWeight: FontWeight.w600,
+        ),
+        hintStyle: const TextStyle(color: BmColors.muted),
+        prefixIconColor: BmColors.navy,
+        suffixIconColor: BmColors.navy,
+        border: OutlineInputBorder(borderRadius: BorderRadius.circular(19)),
+        focusedBorder: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(19),
+          borderSide: const BorderSide(color: BmColors.blue, width: 2.1),
+        ),
         errorBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(14),
-          borderSide: const BorderSide(color: Colors.red, width: 1.5),
+          borderRadius: BorderRadius.circular(19),
+          borderSide: const BorderSide(color: EmployeeGlass.red, width: 1.8),
         ),
         focusedErrorBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(14),
-          borderSide: const BorderSide(color: Colors.red, width: 2),
+          borderRadius: BorderRadius.circular(19),
+          borderSide: const BorderSide(color: EmployeeGlass.red, width: 2.3),
         ),
         enabledBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(14),
-          borderSide: const BorderSide(color: Color(0xFFDEE5F2)),
+          borderRadius: BorderRadius.circular(19),
+          borderSide: const BorderSide(color: Color(0xFF9FB9D4), width: 1.2),
         ),
       ),
     ),
@@ -905,42 +1006,10 @@ class _LoginScreenState extends State<LoginScreen> {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-    backgroundColor: BmColors.navy,
+    backgroundColor: Colors.transparent,
     body: Stack(
       children: [
-        const Positioned.fill(
-          child: DecoratedBox(
-            decoration: BoxDecoration(
-              gradient: LinearGradient(
-                begin: Alignment.topLeft,
-                end: Alignment.bottomRight,
-                colors: [
-                  BmColors.navy,
-                  BmColors.blue,
-                  Color(0xFFF3F6FD),
-                  Color(0xFFF3F6FD),
-                ],
-                stops: [0, .32, .65, 1],
-              ),
-            ),
-          ),
-        ),
-        Positioned(
-          top: -80,
-          right: -75,
-          child: CircleAvatar(
-            radius: 135,
-            backgroundColor: Colors.white.withValues(alpha: .08),
-          ),
-        ),
-        Positioned(
-          bottom: -100,
-          left: -90,
-          child: CircleAvatar(
-            radius: 160,
-            backgroundColor: Colors.white.withValues(alpha: .09),
-          ),
-        ),
+        const Positioned.fill(child: EmployeeGlassBackdrop()),
         SafeArea(
           child: Center(
             child: SingleChildScrollView(
@@ -950,13 +1019,13 @@ class _LoginScreenState extends State<LoginScreen> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    const Center(child: BmLogo(size: 74)),
+                    const Center(child: BmLogo(size: 94)),
                     const SizedBox(height: 14),
                     const Text(
                       employeeBrand,
                       textAlign: TextAlign.center,
                       style: TextStyle(
-                        color: Colors.white,
+                        color: BmColors.navy,
                         fontSize: 28,
                         fontWeight: FontWeight.w900,
                       ),
@@ -964,7 +1033,7 @@ class _LoginScreenState extends State<LoginScreen> {
                     const Text(
                       'Employee Workspace',
                       textAlign: TextAlign.center,
-                      style: TextStyle(color: Colors.white70, fontSize: 14),
+                      style: TextStyle(color: BmColors.muted, fontSize: 14),
                     ),
                     const SizedBox(height: 30),
 
@@ -979,7 +1048,7 @@ class _LoginScreenState extends State<LoginScreen> {
                               crossAxisAlignment: CrossAxisAlignment.stretch,
                               children: [
                                 const Text(
-                                  'Sign in to your account',
+                                  'Welcome back',
                                   style: TextStyle(
                                     fontSize: 22,
                                     fontWeight: FontWeight.w900,
@@ -1057,7 +1126,10 @@ class _LoginScreenState extends State<LoginScreen> {
                                   const SizedBox(height: 10),
                                   Text(
                                     widget.error!,
-                                    style: const TextStyle(color: Colors.red),
+                                    style: const TextStyle(
+                                      color: EmployeeGlass.red,
+                                      fontWeight: FontWeight.w700,
+                                    ),
                                   ),
                                 ],
                                 const SizedBox(height: 12),
@@ -1181,7 +1253,7 @@ class _ProjectSelectionScreenState extends State<ProjectSelectionScreen> {
         )
         .toList();
     return Scaffold(
-      backgroundColor: BmColors.background,
+      backgroundColor: Colors.transparent,
       appBar: AppBar(
         title: const Text('Select a project'),
         actions: [

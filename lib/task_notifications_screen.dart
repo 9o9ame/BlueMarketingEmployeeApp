@@ -8,6 +8,8 @@ import 'live_employee_app.dart';
 import 'employee_feedback.dart';
 import 'employee_tasks.dart';
 import 'employee_attendance.dart';
+import 'employee_alerts.dart';
+import 'employee_notification_glass.dart';
 import 'crm_screens.dart';
 
 class TaskNotificationsScreen extends StatefulWidget {
@@ -209,59 +211,43 @@ class _TaskNotificationsScreenState extends State<TaskNotificationsScreen> {
                           for (final row in rows)
                             Padding(
                               padding: const EdgeInsets.only(bottom: 8),
-                              child: BmSoftCard(
-                                padding: EdgeInsets.zero,
-                                child: ListTile(
-                                  leading: CircleAvatar(
-                                    backgroundColor: row['read_at'] == null
-                                        ? const Color(0xFFDCEAFF)
-                                        : Colors.grey.shade100,
-                                    child: Icon(
-                                      row['module'] == 'tasks'
-                                          ? Icons.assignment_outlined
-                                          : row['module'] == 'attendance'
-                                          ? Icons.fingerprint
-                                          : row['module'] == 'crm'
-                                          ? Icons.people_outline
-                                          : Icons.notifications_outlined,
-                                      color: BmColors.blue,
-                                    ),
-                                  ),
-                                  title: Text(
-                                    '${row['title'] ?? 'Notification'}',
-                                    style: TextStyle(
-                                      fontWeight: row['read_at'] == null
-                                          ? FontWeight.w900
-                                          : FontWeight.w600,
-                                    ),
-                                  ),
-                                  subtitle: Text(
-                                    '${row['message'] ?? ''}\n${displayDate(row['activity_at'] ?? row['created_at'])}',
-                                  ),
-                                  trailing: PopupMenuButton<bool>(
-                                    tooltip: 'Read status',
-                                    onSelected: (v) =>
-                                        mark(row['id'].toString(), v),
-                                    itemBuilder: (_) => [
-                                      PopupMenuItem(
-                                        value: row['read_at'] == null,
-                                        child: Text(
-                                          row['read_at'] == null
-                                              ? 'Mark read'
-                                              : 'Mark unread',
-                                        ),
-                                      ),
-                                    ],
-                                    icon: Icon(
-                                      row['read_at'] == null
-                                          ? Icons.circle
-                                          : Icons.more_vert,
-                                      size: row['read_at'] == null ? 12 : 24,
-                                      color: BmColors.blue,
-                                    ),
-                                  ),
-                                  onTap: busy ? null : () => open(row),
+                              child: EmployeeNotificationPanel(
+                                priority: EmployeeAlertPriority.parse(
+                                  row['priority'],
                                 ),
+                                title: EmployeeAlertHint.displayText(
+                                  row['title'],
+                                  limit: 160,
+                                ),
+                                message: EmployeeAlertHint.displayText(
+                                  row['message'],
+                                  limit: 350,
+                                ),
+                                timestamp: displayDate(
+                                  row['activity_at'] ?? row['created_at'],
+                                ),
+                                unread: row['read_at'] == null,
+                                module: row['module']?.toString(),
+                                trailing: PopupMenuButton<bool>(
+                                  tooltip: 'Read status',
+                                  onSelected: (v) =>
+                                      mark(row['id'].toString(), v),
+                                  itemBuilder: (_) => [
+                                    PopupMenuItem(
+                                      value: row['read_at'] == null,
+                                      child: Text(
+                                        row['read_at'] == null
+                                            ? 'Mark read'
+                                            : 'Mark unread',
+                                      ),
+                                    ),
+                                  ],
+                                  icon: const Icon(
+                                    Icons.more_vert,
+                                    color: BmColors.navy,
+                                  ),
+                                ),
+                                onTap: busy ? null : () => open(row),
                               ),
                             ),
                         ],

@@ -1,4 +1,3 @@
-import 'dart:async';
 import 'dart:math';
 
 import 'package:flutter/material.dart';
@@ -7,6 +6,8 @@ import 'employee_motion.dart';
 import 'live_employee_app.dart';
 import 'premium_design.dart';
 import 'employee_feedback.dart';
+import 'employee_task_clock.dart';
+import 'employee_glass.dart';
 
 String timerRequestKey() {
   final b = List<int>.generate(16, (_) => Random.secure().nextInt(256));
@@ -35,28 +36,64 @@ Color taskColor(dynamic value) {
   }
 }
 
-Widget taskRow(Map<String, dynamic> row, VoidCallback? tap) {
+Widget taskRow(
+  Map<String, dynamic> row,
+  VoidCallback? tap, {
+  bool showCounters = true,
+}) {
   final status = row['display_status'] ?? row['status'];
   return BmSoftCard(
     padding: EdgeInsets.zero,
-    child: IntrinsicHeight(
-      child: Row(
-        children: [
-          Container(width: 4, color: taskColor(status)),
-          Expanded(
-            child: ListTile(
-              leading: const Icon(
-                Icons.assignment_outlined,
-                color: BmColors.blue,
+    child: InkWell(
+      borderRadius: BorderRadius.circular(19),
+      onTap: tap,
+      child: Padding(
+        padding: const EdgeInsets.all(12),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            SizedBox(
+              width: 43,
+              height: 43,
+              child: EmployeeGlassPanel(
+                tint: Color.lerp(EmployeeGlass.ice, taskColor(status), .17)!,
+                radius: 13,
+                child: Icon(
+                  Icons.assignment_outlined,
+                  color: EmployeeGlass.readableAccent(taskColor(status)),
+                ),
               ),
-              title: Text(
-                '${row['title'] ?? 'Task'}',
-                style: const TextStyle(fontWeight: FontWeight.w800),
-              ),
-              subtitle: Column(
+            ),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text('Due: ${displayDate(row['due_date'])}'),
+                  Text(
+                    '${row['title'] ?? 'Task'}',
+                    style: const TextStyle(
+                      fontSize: 16,
+                      fontWeight: FontWeight.w900,
+                      color: BmColors.navy,
+                    ),
+                  ),
+                  if (row['description'] != null &&
+                      row['description'].toString().trim().isNotEmpty)
+                    Text(
+                      '${row['description']}',
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        color: BmColors.muted,
+                        fontSize: 12,
+                      ),
+                    ),
+                  const SizedBox(height: 5),
+                  Text(
+                    'Due: ${displayDate(row['due_date'])}',
+                    style: const TextStyle(color: BmColors.muted),
+                  ),
+                  const SizedBox(height: 4),
                   Wrap(
                     spacing: 5,
                     runSpacing: 4,
@@ -66,18 +103,25 @@ Widget taskRow(Map<String, dynamic> row, VoidCallback? tap) {
                         color: taskColor(status),
                       ),
                       BmStatusChip(
-                        label: friendlyStatus(row['priority']),
+                        label: 'Priority: ${friendlyStatus(row['priority'])}',
                         color: taskColor(row['priority']),
                       ),
                     ],
                   ),
+                  if (showCounters) ...[
+                    const SizedBox(height: 7),
+                    EmployeeTaskCounters(
+                      key: ValueKey('task-clock-${row['id']}'),
+                      row: row,
+                    ),
+                  ],
                 ],
               ),
-              trailing: const Icon(Icons.chevron_right),
-              onTap: tap,
             ),
-          ),
-        ],
+            if (tap != null)
+              const Icon(Icons.chevron_right, color: BmColors.navy),
+          ],
+        ),
       ),
     ),
   );
@@ -97,7 +141,8 @@ class EmployeeTasks extends StatefulWidget {
   State<EmployeeTasks> createState() => _EmployeeTasksState();
 }
 
-class _EmployeeTasksState extends State<EmployeeTasks> {
+class _EmployeeTasksState extends State<EmployeeTasks>
+    with WidgetsBindingObserver {
   final search = TextEditingController();
   int page = 1;
   String status = '', priority = '';
@@ -105,11 +150,18 @@ class _EmployeeTasksState extends State<EmployeeTasks> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     load();
   }
 
   @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed && mounted) load();
+  }
+
+  @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     search.dispose();
     super.dispose();
   }
@@ -336,24 +388,26 @@ class EmployeeTaskDetail extends StatefulWidget {
   State<EmployeeTaskDetail> createState() => _EmployeeTaskDetailState();
 }
 
-class _EmployeeTaskDetailState extends State<EmployeeTaskDetail> {
+class _EmployeeTaskDetailState extends State<EmployeeTaskDetail>
+    with WidgetsBindingObserver {
   late Future<Map<String, dynamic>> data;
   Map<String, dynamic>? row, retryBody;
   bool busy = false;
-  Timer? clock;
-  DateTime? received;
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     load();
-    clock = Timer.periodic(const Duration(seconds: 1), (_) {
-      if (mounted && row?['timer_started_at'] != null) setState(() {});
-    });
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed && mounted && !busy) load();
   }
 
   @override
   void dispose() {
-    clock?.cancel();
+    WidgetsBinding.instance.removeObserver(this);
     super.dispose();
   }
 
@@ -368,25 +422,10 @@ class _EmployeeTaskDetailState extends State<EmployeeTaskDetail> {
           if (mounted)
             setState(() {
               row = objectOf(r['data']);
-              received = DateTime.now();
             });
           return r;
         });
     if (mounted) setState(() {});
-  }
-
-  String duration() {
-    var seconds =
-        numberOf(row?['elapsed_seconds']) ??
-        numberOf(row?['tracked_seconds']) ??
-        0;
-    if (row?['timer_started_at'] != null && received != null)
-      seconds += DateTime.now().difference(received!).inSeconds;
-    return [
-      seconds ~/ 3600,
-      (seconds ~/ 60) % 60,
-      seconds % 60,
-    ].map((n) => n.toString().padLeft(2, '0')).join(':');
   }
 
   Future<void> action(String action, {bool status = false}) async {
@@ -437,10 +476,14 @@ class _EmployeeTaskDetailState extends State<EmployeeTaskDetail> {
       retryBody = null;
       setState(() {
         row = objectOf(r['data']);
-        received = DateTime.now();
       });
-      EmployeeFeedback.success(context, 'Task updated');
       load();
+      if (status && action == 'completed') {
+        setState(() => busy = false);
+        await EmployeeFeedback.completion(context, 'Your changes are saved.');
+      } else {
+        EmployeeFeedback.success(context, 'Task updated');
+      }
     } catch (e) {
       if (e is ApiRequestException && e.statusCode < 500) retryBody = null;
       if (mounted) await EmployeeFeedback.failure(context, e);
@@ -472,7 +515,7 @@ class _EmployeeTaskDetailState extends State<EmployeeTaskDetail> {
           child: ListView(
             padding: const EdgeInsets.all(16),
             children: [
-              taskRow(item, null),
+              taskRow(item, null, showCounters: false),
               const SizedBox(height: 12),
               BmSoftCard(
                 child: Column(
@@ -498,18 +541,14 @@ class _EmployeeTaskDetailState extends State<EmployeeTaskDetail> {
                       'Task Timer',
                       style: TextStyle(fontWeight: FontWeight.bold),
                     ),
-                    Text(
-                      duration(),
-                      style: const TextStyle(
-                        fontSize: 30,
-                        fontWeight: FontWeight.w900,
-                      ),
-                    ),
+                    const SizedBox(height: 9),
+                    EmployeeTaskCounters(row: item, large: true),
+                    const SizedBox(height: 9),
                     Wrap(
                       spacing: 6,
                       children: [
                         for (final a in actions)
-                          OutlinedButton(
+                          FilledButton(
                             onPressed: busy ? null : () => action(a),
                             child: Text(friendlyStatus(a)),
                           ),

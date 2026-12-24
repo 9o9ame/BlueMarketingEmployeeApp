@@ -1,14 +1,83 @@
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
+
+import 'package:flutter/services.dart';
 
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 
 const employeeAlertChannel = 'smart_developer_erp_alerts';
 const employeeAlertChannelName = 'Smart Developer ERP alerts';
 
+enum EmployeeAlertPriority {
+  normal('Normal', 'smart_developer_erp_priority_normal', 'Normal updates'),
+  medium('Medium', 'smart_developer_erp_priority_medium', 'Medium priority'),
+  high('High', 'smart_developer_erp_priority_high', 'High priority');
+
+  const EmployeeAlertPriority(this.label, this.channel, this.channelName);
+  final String label, channel, channelName;
+  static EmployeeAlertPriority parse(dynamic value) {
+    switch (value?.toString().toLowerCase().trim()) {
+      case 'urgent':
+      case 'critical':
+      case 'high':
+        return EmployeeAlertPriority.high;
+      case 'medium':
+      case 'warning':
+        return EmployeeAlertPriority.medium;
+      default:
+        return EmployeeAlertPriority.normal;
+    }
+  }
+
+  Importance get importance =>
+      this == normal ? Importance.defaultImportance : Importance.high;
+  Priority get androidPriority =>
+      this == normal ? Priority.defaultPriority : Priority.high;
+  String get soundUri => 'content://settings/system/notification_sound';
+  Int64List? get vibration => switch (this) {
+    high => Int64List.fromList([0, 220, 130, 220, 130, 180]),
+    medium => Int64List.fromList([0, 180, 120, 180]),
+    normal => null,
+  };
+}
+
 /// Only opaque, syntactically valid lookup hints cross the lock screen.
 class EmployeeAlertHint {
-  const EmployeeAlertHint(this.id, this.project, this.revision);
+  const EmployeeAlertHint(
+    this.id,
+    this.project,
+    this.revision, {
+    this.priority = EmployeeAlertPriority.normal,
+    this.title = '',
+    this.message = '',
+  });
+  final EmployeeAlertPriority priority;
+  // Ephemeral content from an authenticated inbox row. Never included in
+  // local PendingIntent payloads, preferences or an unauthenticated FCM hint.
+  final String title, message;
+  String get trayTitle => title.isEmpty
+      ? 'Smart ERP · ${priority.label}'
+      : '${priority.label.toUpperCase()} · $title';
+  String trayMessage(int count) {
+    final detail = message.isEmpty
+        ? 'Open Smart ERP to view this notification.'
+        : message;
+    return count > 1 ? '$detail · ${count - 1} more' : detail;
+  }
+
+  static String displayText(dynamic value, {int limit = 140}) {
+    final plain = (value?.toString() ?? '')
+        .replaceAll(RegExp(r'<[^>]*>'), ' ')
+        .replaceAll(RegExp(r'[\x00-\x1f\x7f]+'), ' ')
+        .replaceAll(RegExp(r'\s+'), ' ')
+        .trim();
+    final points = plain.runes.toList();
+    return points.length <= limit
+        ? plain
+        : '${String.fromCharCodes(points.take(limit - 1))}…';
+  }
+
   final String id;
   final int project;
   final String revision;
@@ -42,7 +111,14 @@ class EmployeeAlertHint {
         (project != null && p != project) ||
         !RegExp(r'^[A-Za-z0-9_-]{1,100}$').hasMatch(rev))
       return null;
-    return EmployeeAlertHint(id, p, rev);
+    return EmployeeAlertHint(
+      id,
+      p,
+      rev,
+      priority: EmployeeAlertPriority.parse(data['priority']),
+      title: displayText(data['title'], limit: 75),
+      message: displayText(data['message'], limit: 140),
+    );
   }
 
   static EmployeeAlertHint? fromPayload(String? payload) {
@@ -120,15 +196,29 @@ class EmployeeAlertLedger {
   }
 }
 
-/// Single native channel, shared by local foreground and Firebase OS delivery.
+/// Versioned native channels, shared by local foreground and Firebase OS delivery.
 /// Android's own notification sound/vibration and user-selected channel policy
-/// apply. No lead names, comments, tasks or token are written to OS payloads.
+/// apply. The title and concise description are from authenticated inbox rows;
+/// Android PRIVATE visibility protects preview content on a locked device.
+/// Pending-intent payloads remain opaque lookup identifiers only.
 class EmployeeNativeAlerts {
   EmployeeNativeAlerts._();
   static final instance = EmployeeNativeAlerts._();
   final FlutterLocalNotificationsPlugin _plugin =
       FlutterLocalNotificationsPlugin();
   final EmployeeAlertLedger ledger = EmployeeAlertLedger();
+  Map<String, String> _toneUris = const {};
+  UriAndroidNotificationSound _soundFor(EmployeeAlertPriority p) {
+    final candidate = _toneUris[p.name];
+    final uri =
+        candidate != null &&
+            (candidate == p.soundUri ||
+                candidate.startsWith('content://media/internal/audio/media/'))
+        ? candidate
+        : p.soundUri;
+    return UriAndroidNotificationSound(uri);
+  }
+
   Future<bool>? _initializing;
   bool _permissionRequested = false, _active = false;
   String? _session;
@@ -167,6 +257,32 @@ class EmployeeNativeAlerts {
           showBadge: true,
         ),
       );
+      try {
+        _toneUris =
+            await const MethodChannel('smart_erp/employee_feedback')
+                .invokeMapMethod<String, String>('notificationTones') ??
+            const {};
+      } catch (_) {
+        _toneUris = const {};
+      }
+      for (final priority in EmployeeAlertPriority.values) {
+        await android.createNotificationChannel(
+          AndroidNotificationChannel(
+            priority.channel,
+            'Smart ERP · ${priority.channelName}',
+            description:
+                '${priority.label} priority employee inbox notifications',
+            importance: priority.importance,
+            playSound: true,
+            // The existing OS-supplied notification tone is used, never a
+            // fabricated tone. Android stores user channel overrides.
+            sound: _soundFor(priority),
+            vibrationPattern: priority.vibration,
+            enableVibration: true,
+            showBadge: true,
+          ),
+        );
+      }
       final launch = await _plugin.getNotificationAppLaunchDetails();
       if (launch?.didNotificationLaunchApp == true)
         _receive(launch!.notificationResponse?.payload);
@@ -260,17 +376,18 @@ class EmployeeNativeAlerts {
     try {
       await _plugin.show(
         id: id,
-        title: 'Smart Developer ERP',
-        body: count > 1
-            ? 'You have $count new notifications.'
-            : 'You have a new notification.',
+        title: hint.trayTitle,
+        body: hint.trayMessage(count),
         notificationDetails: NotificationDetails(
           android: AndroidNotificationDetails(
-            employeeAlertChannel,
-            employeeAlertChannelName,
-            channelDescription: 'New employee inbox alerts',
-            importance: Importance.high,
-            priority: Priority.high,
+            hint.priority.channel,
+            'Smart ERP · ${hint.priority.channelName}',
+            channelDescription:
+                '${hint.priority.label} priority employee inbox notifications',
+            importance: hint.priority.importance,
+            priority: hint.priority.androidPriority,
+            sound: _soundFor(hint.priority),
+            vibrationPattern: hint.priority.vibration,
             playSound: true,
             enableVibration: true,
             visibility: NotificationVisibility.private,
@@ -278,6 +395,18 @@ class EmployeeNativeAlerts {
             onlyAlertOnce: true,
             icon: 'ic_sde_notification',
             category: AndroidNotificationCategory.message,
+            color: switch (hint.priority) {
+              EmployeeAlertPriority.high => const Color(0xFFC02A3F),
+              EmployeeAlertPriority.medium => const Color(0xFFAD6E00),
+              EmployeeAlertPriority.normal => const Color(0xFF0643BE),
+            },
+            actions: const [
+              AndroidNotificationAction(
+                'open_inbox',
+                'Open',
+                showsUserInterface: true,
+              ),
+            ],
           ),
         ),
         payload: hint.payload,
