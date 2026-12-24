@@ -12,6 +12,7 @@ import 'project_reports.dart';
 import 'premium_design.dart';
 import 'employee_feedback.dart';
 import 'employee_attendance.dart';
+import 'employee_alerts.dart';
 
 const apiHost = String.fromEnvironment(
   'API_BASE_URL',
@@ -186,7 +187,11 @@ List<ModuleLink> allowedModules(
     )
     .toList();
 
-void main() => runApp(const BlueMarketingLiveApp());
+void main() {
+  WidgetsFlutterBinding.ensureInitialized();
+  EmployeeNativeAlerts.instance.initialize();
+  runApp(const BlueMarketingLiveApp());
+}
 
 class BlueMarketingLiveApp extends StatefulWidget {
   const BlueMarketingLiveApp({super.key});
@@ -329,6 +334,7 @@ class _BlueMarketingLiveAppState extends State<BlueMarketingLiveApp>
   }
 
   Future<void> _invalidateExpiredToken() async {
+    await EmployeeNativeAlerts.instance.signOut();
     api.token = null;
     await tokenStorage.delete(key: tokenKey);
     // Keep biometric preference and explicit remembered credentials.
@@ -550,6 +556,7 @@ class _BlueMarketingLiveAppState extends State<BlueMarketingLiveApp>
   }
 
   Future<void> logout() async {
+    await EmployeeNativeAlerts.instance.signOut();
     setState(() => loading = true);
     try {
       await api.call('POST', 'auth/logout');
@@ -1347,12 +1354,6 @@ class HomeScreen extends StatelessWidget {
       onBiometricsChanged: onBiometricsChanged,
       onProject: onProject,
       onLogout: onLogout,
-      onAttendance: () => Navigator.push(
-        context,
-        MaterialPageRoute<void>(
-          builder: (_) => AttendanceScreen(api: api, projectId: projectId),
-        ),
-      ),
       onModule: (module) => open(
         context,
         module.title,

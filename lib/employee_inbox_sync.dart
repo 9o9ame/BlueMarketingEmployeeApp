@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
 import 'live_employee_app.dart';
+import 'employee_alerts.dart';
 
 const enableFirebasePush = bool.fromEnvironment(
   'ENABLE_FIREBASE_PUSH',
@@ -13,7 +14,14 @@ const enableFirebasePush = bool.fromEnvironment(
 
 /// Pusher is a private invalidation channel only; real data is fetched over HTTP.
 class EmployeeInboxSync extends ChangeNotifier {
-  EmployeeInboxSync(this.api);
+  EmployeeInboxSync(
+    this.api, {
+    EmployeeAlertLedger? ledger,
+    Future<void> Function(String, EmployeeAlertHint, int)? onAlert,
+  }) : ledger = ledger ?? EmployeeNativeAlerts.instance.ledger,
+       onAlert = onAlert ?? EmployeeNativeAlerts.instance.show;
+  final EmployeeAlertLedger ledger;
+  final Future<void> Function(String, EmployeeAlertHint, int) onAlert;
   final ApiClient api;
   int? projectId, unread;
   String? _session;
@@ -35,6 +43,7 @@ class EmployeeInboxSync extends ChangeNotifier {
     if (project == null || api.token == null || _closed) return;
     projectId = project;
     _session = api.token;
+    ledger.begin(_session!, project);
     _ticks = 0;
     refresh();
     _connect(_generation);
@@ -72,12 +81,24 @@ class EmployeeInboxSync extends ChangeNotifier {
     try {
       final r = await api.call(
         'GET',
-        'notifications/unread-count',
-        query: {'project_id': '$projectId'},
+        'notifications',
+        query: {
+          'project_id': '$projectId',
+          'status': 'all',
+          'page': '1',
+          'per_page': '100',
+        },
       );
       if (!_valid(g)) return;
-      unread = numberOf(objectOf(r['data'])['unread_count']);
+      unread = numberOf(objectOf(r['meta'])['unread_count']);
+      final fresh = ledger.observe(
+        _session!,
+        projectId!,
+        listOf(r['data']).map(objectOf),
+      );
       notifyListeners();
+      if (fresh.isNotEmpty && _valid(g))
+        await onAlert(_session!, fresh.first, fresh.length);
     } catch (_) {
       if (_valid(g)) {
         unread = null;
@@ -202,7 +223,16 @@ class EmployeeInboxSync extends ChangeNotifier {
 
 /// Optional Firebase native setup; no sensitive content in push display.
 class EmployeePushBridge {
-  EmployeePushBridge(this.api, {required this.onWake, required this.onTap});
+  EmployeePushBridge(
+    this.api, {
+    required this.onWake,
+    required this.onTap,
+    EmployeeAlertLedger? ledger,
+    Future<void> Function(String, EmployeeAlertHint, int)? onAlert,
+  }) : ledger = ledger ?? EmployeeNativeAlerts.instance.ledger,
+       onAlert = onAlert ?? EmployeeNativeAlerts.instance.show;
+  final EmployeeAlertLedger ledger;
+  final Future<void> Function(String, EmployeeAlertHint, int) onAlert;
   static ({String id, int project, String token})? pendingTap;
   final ApiClient api;
   final VoidCallback onWake;
@@ -234,17 +264,21 @@ class EmployeePushBridge {
     _session = api.token;
     _started = true;
     try {
+      if (!await EmployeeNativeAlerts.instance.initialize()) {
+        _started = false;
+        return;
+      }
       if (Firebase.apps.isEmpty) await Firebase.initializeApp();
       if (!_valid(g)) {
         _started = false;
         return;
       }
-      final m = FirebaseMessaging.instance,
-          permission = await FirebaseMessaging.instance.requestPermission(
-            alert: true,
-            badge: true,
-            sound: true,
-          );
+      final m = FirebaseMessaging.instance;
+      if (!await EmployeeNativeAlerts.instance.requestPermission()) {
+        _started = false;
+        return;
+      }
+      final permission = await m.getNotificationSettings();
       if (!_valid(g)) {
         _started = false;
         return;
@@ -260,8 +294,8 @@ class EmployeePushBridge {
       _token = m.onTokenRefresh.listen((t) {
         if (_valid(g)) _register(t, g);
       });
-      _message = FirebaseMessaging.onMessage.listen((_) {
-        if (_valid(g)) onWake();
+      _message = FirebaseMessaging.onMessage.listen((message) {
+        if (_valid(g)) _foregroundMessage(message, g);
       });
       _opened = FirebaseMessaging.onMessageOpenedApp.listen((msg) {
         if (_same(g)) _tap(msg);
@@ -299,13 +333,35 @@ class EmployeePushBridge {
     if (_registration == job) _registration = null;
   }
 
-  void _tap(RemoteMessage m) {
-    final id = m.data['notification_id']?.toString(),
-        project = int.tryParse(m.data['project_id']?.toString() ?? '');
-    if (id != null && project != null && _session != null) {
-      pendingTap = (id: id, project: project, token: _session!);
-      onTap(id, project);
+  Future<void> _foregroundMessage(RemoteMessage message, int g) async {
+    final hint = EmployeeAlertHint.parse(message.data);
+    if (hint == null || !_valid(g)) return;
+    try {
+      final response = await api.call(
+        'GET',
+        'notifications/${hint.id}',
+        query: {'project_id': '${hint.project}'},
+      );
+      if (!_valid(g)) return;
+      final row = objectOf(response['data']),
+          verified = EmployeeAlertHint.parse(row, project: hint.project);
+      if (verified != null &&
+          verified.key == hint.key &&
+          row['read_at'] == null &&
+          ledger.claim(_session!, hint)) {
+        await onAlert(_session!, hint, 1);
+      }
+    } catch (_) {
+      /* No unverified or revoked notification is displayed. */
     }
+    if (_valid(g)) onWake();
+  }
+
+  void _tap(RemoteMessage m) {
+    final hint = EmployeeAlertHint.parse(m.data);
+    if (hint == null || _session == null) return;
+    pendingTap = (id: hint.id, project: hint.project, token: _session!);
+    onTap(hint.id, hint.project);
   }
 
   void pause() {
@@ -317,6 +373,7 @@ class EmployeePushBridge {
     _active = false;
     _generation++;
     _started = false;
+    await EmployeeNativeAlerts.instance.signOut();
     await _registration;
     if (enableFirebasePush && Platform.isAndroid && api.token != null) {
       try {

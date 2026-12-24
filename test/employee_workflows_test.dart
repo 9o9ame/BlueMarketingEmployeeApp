@@ -96,8 +96,8 @@ void main() {
       if (r.url.path.endsWith('/today'))
         return response({
           'status': 'another_project',
-          'can_check_in': false,
-          'can_check_out': false,
+          'can_check_in': true,
+          'can_check_out': true,
         });
       if (r.url.path.endsWith('/summary'))
         return response({
@@ -288,7 +288,6 @@ void main() {
             projectId: 4,
             modules: const [],
             onModule: (_) {},
-            onAttendance: () {},
             onProject: (_) {},
             onLogout: () {},
             biometricsEnabled: false,
@@ -299,6 +298,9 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('Smart Developer ERP'), findsOneWidget);
       expect(find.text('QA project'), findsOneWidget);
+      expect(find.text('View records'), findsOneWidget);
+      expect(find.text('Check in'), findsNothing);
+      expect(find.text('Check out'), findsNothing);
       await tester.tap(find.text('Tasks'));
       await tester.pumpAndSettle();
       expect(find.text('My Tasks'), findsOneWidget);

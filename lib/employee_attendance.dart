@@ -21,9 +21,7 @@ class EmployeeAttendance extends StatefulWidget {
 class _EmployeeAttendanceState extends State<EmployeeAttendance> {
   DateTime month = DateTime.now().toUtc().add(const Duration(hours: 5));
   int page = 1;
-  bool busy = false;
   late Future<List<Map<String, dynamic>>> data;
-  Map<String, dynamic>? today;
   @override
   void initState() {
     super.initState();
@@ -37,19 +35,15 @@ class _EmployeeAttendanceState extends State<EmployeeAttendance> {
       'date_from': isoDate(DateTime(month.year, month.month, 1)),
       'date_to': isoDate(DateTime(month.year, month.month + 1, 0)),
     };
-    data =
-        Future.wait([
-          widget.api.call('GET', 'attendance/staff/today', query: p),
-          widget.api.call('GET', 'attendance/staff/summary', query: bounds),
-          widget.api.call(
-            'GET',
-            'attendance/staff/history',
-            query: {...bounds, 'page': '$page', 'per_page': '20'},
-          ),
-        ]).then((v) {
-          if (mounted) today = objectOf(v[0]['data']);
-          return v;
-        });
+    data = Future.wait([
+      widget.api.call('GET', 'attendance/staff/today', query: p),
+      widget.api.call('GET', 'attendance/staff/summary', query: bounds),
+      widget.api.call(
+        'GET',
+        'attendance/staff/history',
+        query: {...bounds, 'page': '$page', 'per_page': '20'},
+      ),
+    ]);
     if (mounted) setState(() {});
   }
 
@@ -57,35 +51,6 @@ class _EmployeeAttendanceState extends State<EmployeeAttendance> {
     month = DateTime(month.year, month.month + offset, 1);
     page = 1;
     load();
-  }
-
-  Future<void> punch() async {
-    if (busy || today == null) return;
-    final a = today!['can_check_in'] == true
-        ? 'check-in'
-        : today!['can_check_out'] == true
-        ? 'check-out'
-        : null;
-    if (a == null ||
-        !await EmployeeFeedback.confirm(context, 'Record your $a now?') ||
-        !mounted)
-      return;
-    setState(() => busy = true);
-    try {
-      await widget.api.call(
-        'POST',
-        'attendance/staff/$a',
-        data: {'project_id': widget.projectId},
-      );
-      if (mounted) {
-        EmployeeFeedback.success(context, 'Attendance recorded');
-        load();
-      }
-    } catch (e) {
-      if (mounted) await EmployeeFeedback.failure(context, e);
-    } finally {
-      if (mounted) setState(() => busy = false);
-    }
   }
 
   Widget stat(String label, dynamic value, IconData icon, Color color) =>
@@ -126,8 +91,6 @@ class _EmployeeAttendanceState extends State<EmployeeAttendance> {
             rows = listOf(r[2]['data']).map(objectOf);
         final last = numberOf(objectOf(r[2]['meta'])['last_page']) ?? 1,
             now = DateTime.now().toUtc().add(const Duration(hours: 5));
-        final canIn = info['can_check_in'] == true,
-            canOut = info['can_check_out'] == true;
         return RefreshIndicator(
           onRefresh: () async {
             load();
@@ -147,7 +110,9 @@ class _EmployeeAttendanceState extends State<EmployeeAttendance> {
                   color: BmColors.navy,
                 ),
               ),
-              const Text('View and manage your attendance.'),
+              const Text(
+                'Attendance is recorded by the attendance machine. View your actual records here.',
+              ),
               Row(
                 children: [
                   IconButton(
@@ -186,7 +151,7 @@ class _EmployeeAttendanceState extends State<EmployeeAttendance> {
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Text(
-                            friendlyStatus(info['status']),
+                            attendanceMachineStatus(info['status']),
                             style: const TextStyle(
                               fontWeight: FontWeight.w800,
                               color: BmColors.navy,
@@ -204,15 +169,9 @@ class _EmployeeAttendanceState extends State<EmployeeAttendance> {
                         ],
                       ),
                     ),
-                    if (canIn || canOut)
-                      FilledButton(
-                        onPressed: busy ? null : punch,
-                        child: Text(canIn ? 'Check in' : 'Check out'),
-                      ),
                   ],
                 ),
               ),
-              if (busy) const LinearProgressIndicator(),
               const SizedBox(height: 12),
               Row(
                 children: [
@@ -313,5 +272,21 @@ class _EmployeeAttendanceState extends State<EmployeeAttendance> {
             appBar: AppBar(title: const Text('Attendance')),
             body: body,
           );
+  }
+}
+
+/// Read-only presentation: the API's historical self-punch flags are ignored.
+String attendanceMachineStatus(dynamic status) {
+  switch (status) {
+    case 'not_checked_in':
+      return 'No attendance recorded';
+    case 'checked_in':
+      return 'Machine check-in recorded';
+    case 'checked_out':
+      return 'Machine check-out recorded';
+    case 'another_project':
+      return 'Recorded in another project';
+    default:
+      return friendlyStatus(status);
   }
 }

@@ -1,15 +1,17 @@
 # Smart Developer ERP — Employee workspace
 
-Real Laravel API routes require backend branch upgrade/laravel-framework at 015615bc or later, including the token-column migration. No new application database tables or demo data are introduced.
+Real Laravel API routes require the current backend branch upgrade/laravel-framework, including the token-column migration and machine-only attendance/FCM alert update. No new application database tables or demo data are introduced.
 
 ## Existing Windows Flutter checkout
 
-Keep the existing Flutter project and local native scaffold. The validation scaffold used Flutter 3.50.4 / Dart 3.14.4 and these resolved dependencies: http 1.7.0, flutter_secure_storage 11.2.0, local_auth 3.0.4, firebase_core 5.3.0, firebase_messaging 17.2.0, url_launcher 6.3.3 and file_picker 13.6.3. The existing Flutter app's package/application ID is unchanged. Run PowerShell:
+Keep the existing Flutter project and local native scaffold. The validation scaffold used Flutter 3.47.9 / Dart 3.13.7 and the pinned Android local-notification package flutter_local_notifications 21.0.0 (existing Firebase packages remain unchanged). The existing Flutter app's package/application ID is unchanged. Run PowerShell:
 
 ```powershell
-cd D:\Projects\BlueMarketingEmployeeApp
+cd C:\Projects\BlueMarketingEmployeeApp
 git -c gc.auto=0 pull --ff-only origin main
-flutter pub add 'firebase_core:^5.3.0' 'firebase_messaging:^17.2.0' 'url_launcher:^6.3.3' 'file_picker:^13.6.3'
+flutter pub add 'flutter_local_notifications:21.0.0'
+# For a fresh local scaffold only, retain the existing Firebase/CRM dependencies:
+# flutter pub add 'firebase_core:^5.3.0' 'firebase_messaging:^17.2.0' 'url_launcher:^6.3.3' 'file_picker:^13.6.3'
 flutter pub get
 powershell -ExecutionPolicy Bypass -File .\tools\configure_android_biometrics.ps1
 powershell -ExecutionPolicy Bypass -File .\tools\configure_employee_android.ps1
@@ -22,7 +24,7 @@ If the dependency solver reports an incompatible Flutter version, update the Flu
 Enable Developer options / Wireless debugging on Android, with PC and phone on the same trusted Wi-Fi. Pair/connect using the IP and separate pairing/debug ports displayed by the phone. Visual Studio is not required for Android.
 
 ```powershell
-$adb = 'D:\Android\Sdk\platform-tools\adb.exe'
+$adb = 'C:\Android\Sdk\platform-tools\adb.exe'
 & $adb pair <phone-ip>:<pairing-port>
 & $adb connect <phone-ip>:<debugging-port>
 & $adb devices
@@ -32,18 +34,52 @@ flutter run -d <flutter-device-id> --dart-define=API_BASE_URL=https://staging.bl
 
 Enter the pairing code when prompted. Press **r** (hot reload), **R** (hot restart), or **q** (stop). Native/manifest/dependency changes need full stop and rebuild.
 
-## Notifications & Firebase
-Private Pusher wakeup and 25-second fallback sync use authorized notification reads. Inbox/read state works without Firebase. For closed-app FCM:
-1. Configure the existing Android application ID in Firebase, use official FlutterFire Android Gradle setup and install the native google-services.json locally. Do not commit keys or service-account credentials.
-2. Enable FCM HTTP v1, configure backend MOBILE_PUSH_ENABLED=true and MOBILE_PUSH_SERVICE_ACCOUNT_FILE outside public_html, cache config and ensure real queue workers run.
-3. Run the Flutter command above with --dart-define=ENABLE_FIREBASE_PUSH=true; accept notification permission. Generic OS notification taps fetch the authorized row and target; if another project is selected, switch to it and open its inbox. Logout unregisters token and revokes auth.
-4. Real device and configured FCM delivery, biometrics, Wi-Fi debugging and Android audio behavior are separate acceptance tests. Native sound respects device volume and silent settings. Error feedback uses the Android system click plus haptics (system alert on other platforms), and no new audio asset is generated. The backend currently uses FCM registration tokens, so the token API is intentional despite newer package deprecation messages.
+## Machine attendance
+Employee attendance is read-only in the mobile app. The dashboard and monthly directory show actual machine-recorded in/out times, record status, counts and history. The employee cannot create a self-punch in the app, even against an outdated server response that exposes old self-punch flags.
+
+## Android notification channel (foreground without Firebase)
+The configuration script sets the app label, Android notification permission and vibration, an opaque white system icon, and core-library desugaring required by flutter_local_notifications 21.0.0. The existing Android application ID, JDK and generated scaffold stay unchanged. Android compile SDK 36 must be installed; this does not require Android 36 on the phone. Stop and rebuild the app after the script; hot reload cannot apply native Gradle/manifest changes.
+
+Android creates a high-importance channel named **Smart Developer ERP alerts** (ID `smart_developer_erp_alerts`), using the device's default notification sound and vibration. The real inbox is fetched when the private Pusher event arrives or every 25 seconds. A baseline prevents an old-inbox flood at sign-in/project switch/resume. New unread revisions produce system notifications in the foreground; a batch is represented by its latest item and count. The same revision from Firebase and polling/Pusher is deduplicated. Taps resolve only actual authorized inbox/target records after authentication/biometrics. Generic previews contain no private lead/attendance/task details. Logout clears system tray notifications and unregisters push.
+
+In phone Settings > Apps > Smart Developer ERP > Notifications enable app notifications, channel sound/default tone, floating/heads-up notifications and vibration. On Redmi/MIUI also allow the channel to show floating/lock-screen alerts and allow background activity/autostart if appropriate for this work app. Device mute, DND, volume, Android force-stop and vendor battery restrictions still apply; an app cannot override user settings. Without Firebase, foreground alerts work; the app does not pretend polling continues while it is closed.
+
+## Firebase Console and background/closed-app notifications
+1. In [Firebase Console](https://console.firebase.google.com/), select your `smart-developer-erp` project. Under Project settings > General > Your apps register/select the **Android** app using the existing exact package/application ID `com.bluemarketing.bluemarketing_employee`. Do not change applicationId. Download the app configuration `google-services.json`.
+2. Put that Android configuration file in `C:\Projects\BlueMarketingEmployeeApp\android\app\google-services.json`. Never place a server service-account private key in Android. The app config is intentionally ignored by Git. From local PowerShell:
+```powershell
+cd C:\Projects\BlueMarketingEmployeeApp
+flutter pub add 'flutter_local_notifications:21.0.0'
+powershell -ExecutionPolicy Bypass -File .\tools\configure_employee_android.ps1 -EnableFirebase
+flutter pub get
+flutter analyze --no-fatal-infos
+flutter test
+flutter devices
+flutter run -d <flutter-device-id> --dart-define=API_BASE_URL=https://staging.bluepos.pk --dart-define=ENABLE_FIREBASE_PUSH=true
+```
+The script checks the JSON's exact Android package against applicationId before changing Gradle, enables the Google Services plugin, and sets channel/icon/permissions. It supports Flutter's declarative Kotlin/Groovy Gradle scaffold. If the scaffold uses legacy Gradle plugin syntax, follow Firebase's Android Google Services setup rather than replacing native project files. For this Android-only build the native default Firebase app is read by `Firebase.initializeApp()`; no additional Dart Firebase options file is necessary.
+
+3. In Firebase/Google Cloud for the same project enable Firebase Cloud Messaging HTTP v1. In Firebase Project settings > Service accounts > Generate new private key (administrator only), download the **separate private server service-account JSON**. Securely transfer it over SFTP/SSH to the existing Hostinger host outside public_html and restrict access. Example server path:
+```bash
+mkdir -p "$HOME/sde-private"
+chmod 700 "$HOME/sde-private"
+# Securely transfer the private key to $HOME/sde-private/firebase-service-account.json first.
+chmod 600 "$HOME/sde-private/firebase-service-account.json"
+```
+Do not email/chat/commit the private key or put it in Android or a public directory. Edit the deployed Laravel .env (only the intended server target) with these exact keys and its actual absolute path:
+```dotenv
+MOBILE_PUSH_ENABLED=true
+MOBILE_PUSH_SERVICE_ACCOUNT_FILE=/home/YOUR_HOSTINGER_USER/sde-private/firebase-service-account.json
+```
+Run Laravel `php artisan optimize:clear`, `php artisan config:cache` and `php artisan queue:restart`. Verify that the existing queue consumer handles the default queue if QUEUE_CONNECTION is asynchronous; do not start duplicate workers. The server sends privacy-safe high-priority notification+data FCM messages with default sound and the same channel. Confirm the deployed backend is current before testing; the PHP mocked FCM tests do not substitute for real provider credentials. Use only the intended host in the app and log out before switching hosts.
+
+4. Open the rebuilt app with the explicit Firebase flag, sign in, and grant OS notification permission if prompted. Test a real web-created task assignment while the app is foreground, then home/background, then removed from recent apps (not force-stopped). Each should create a generic Android heads-up/tray alert with default sound if the channel/device permits. Open the alert after biometric unlock to verify the actual authorized row. Check denied/revoked access, old inbox baseline, logout, and retry behavior. Firebase delivery on a real phone is not established until this end-to-end device test succeeds.
 
 ## Device acceptance checklist
 - Login, recent account selection, fingerprint unlock, selected-project display, animated tabs, branding and More menu preserving permitted modules.
 - Dashboard counts against web. Tasks: search/filters/pagination, timer start/pause/stop/manual idempotency and running-task guard, completion note/evidence and overdue reason; execution history and web parity.
-- Attendance: monthly recorded/open/completed summary, history and check in/out, one-cycle and other-project guard.
+- Attendance: actual monthly recorded/open/completed summary, machine-recorded in/out history, other-project display, and no mobile check-in/out actions.
 - Leads: scoped overdue/today filters and real status/priority, edit, phone dialer, future PKT follow-up and structured activity with optional PDF/JPG/PNG attachment. Observer permission denial.
-- Notifications: web assignment reaches app, app status action reaches web; read/unread/read-all parity, authorized tap, revoked access, project switch and logout. Foreground, background, terminated after Firebase setup.
+- Notifications: web assignment produces a generic native heads-up/tray alert and sound (within 25 seconds without FCM, or promptly on FCM), Pusher/FCM duplicates do not re-alert, login does not flood previous unread rows, tap is authenticated, sign out clears tray, background and terminated after Firebase setup.
 - Shared confirmation, toast, validation red border/shake, device feedback, animation and loading/duplicate submission guards.
 - Existing More modules: stock, labour, reports, approvals. Test authorized submissions only on staging.

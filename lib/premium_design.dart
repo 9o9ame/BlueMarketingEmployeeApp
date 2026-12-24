@@ -6,6 +6,7 @@ import 'employee_feedback.dart';
 import 'employee_tasks.dart';
 import 'employee_attendance.dart';
 import 'employee_inbox_sync.dart';
+import 'employee_alerts.dart';
 import 'crm_screens.dart';
 
 class BmColors {
@@ -255,7 +256,6 @@ class BmDashboard extends StatefulWidget {
     required this.projectId,
     required this.modules,
     required this.onModule,
-    required this.onAttendance,
     required this.onProject,
     required this.onLogout,
     required this.biometricsEnabled,
@@ -266,7 +266,6 @@ class BmDashboard extends StatefulWidget {
   final int? projectId;
   final List<ModuleLink> modules;
   final ValueChanged<ModuleLink> onModule;
-  final VoidCallback onAttendance;
   final ValueChanged<int?> onProject;
   final VoidCallback onLogout;
   final bool biometricsEnabled;
@@ -280,12 +279,11 @@ class _BmDashboardState extends State<BmDashboard> with WidgetsBindingObserver {
   final shell = GlobalKey<ScaffoldState>();
   Future<Map<String, dynamic>>? summary, today, upcoming, leads;
   late final inbox = EmployeeInboxSync(widget.api);
+  final alerts = EmployeeNativeAlerts.instance;
+  String? _alertSession;
   late final push = EmployeePushBridge(
     widget.api,
-    onWake: () {
-      inbox.refresh(changed: true);
-      if (mounted) EmployeeFeedback.toast(context, 'New ERP notification');
-    },
+    onWake: () => inbox.refresh(changed: true),
     onTap: _pushTap,
   );
   int tab = 0;
@@ -309,13 +307,33 @@ class _BmDashboardState extends State<BmDashboard> with WidgetsBindingObserver {
     WidgetsBinding.instance.addObserver(this);
     reload();
     inbox.addListener(_updateInbox);
+    _activateAlerts();
     inbox.start(widget.projectId);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) {
-        push.start();
+        _startAlertDelivery();
         _maybeOpenPush();
       }
     });
+  }
+
+  void _activateAlerts() {
+    final session = widget.api.token;
+    _alertSession = session;
+    if (session != null)
+      alerts.activate(session, () {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted) _maybeOpenPush();
+        });
+        WidgetsBinding.instance.ensureVisualUpdate();
+      });
+  }
+
+  Future<void> _startAlertDelivery() async {
+    await alerts.requestPermission();
+    if (!mounted || !resumed) return;
+    await push.start();
+    if (mounted) _maybeOpenPush();
   }
 
   void _updateInbox() {
@@ -328,14 +346,16 @@ class _BmDashboardState extends State<BmDashboard> with WidgetsBindingObserver {
         state == AppLifecycleState.hidden) {
       resumed = false;
       inbox.stop();
+      alerts.pause(_alertSession);
       push.pause();
       if (mounted) setState(() {});
     } else if (state == AppLifecycleState.resumed)
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (!mounted) return;
         resumed = true;
+        _activateAlerts();
         inbox.start(widget.projectId);
-        push.start();
+        _startAlertDelivery();
         if (tab == 0) reload();
         _maybeOpenPush();
       });
@@ -347,7 +367,9 @@ class _BmDashboardState extends State<BmDashboard> with WidgetsBindingObserver {
     if (old.projectId != widget.projectId || old.profile != widget.profile) {
       tab = 0;
       reload();
+      _activateAlerts();
       inbox.start(widget.projectId);
+      _startAlertDelivery();
       _maybeOpenPush();
     }
   }
@@ -357,6 +379,7 @@ class _BmDashboardState extends State<BmDashboard> with WidgetsBindingObserver {
     WidgetsBinding.instance.removeObserver(this);
     inbox.removeListener(_updateInbox);
     inbox.dispose();
+    alerts.pause(_alertSession);
     push.dispose();
     super.dispose();
   }
@@ -367,6 +390,7 @@ class _BmDashboardState extends State<BmDashboard> with WidgetsBindingObserver {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) _maybeOpenPush();
     });
+    WidgetsBinding.instance.ensureVisualUpdate();
   }
 
   Future<void> _maybeOpenPush() async {
@@ -378,6 +402,11 @@ class _BmDashboardState extends State<BmDashboard> with WidgetsBindingObserver {
         pending.token == widget.api.token) {
       pendingNotification = pending.id;
       pendingProject = pending.project;
+    }
+    final local = alerts.takePending(widget.api.token);
+    if (pendingNotification == null && local != null) {
+      pendingNotification = local.id;
+      pendingProject = local.project;
     }
     if (pendingNotification == null) return;
     EmployeePushBridge.pendingTap = null;
@@ -719,11 +748,16 @@ class _BmDashboardState extends State<BmDashboard> with WidgetsBindingObserver {
                         Text(
                           snap.hasError
                               ? 'Attendance unavailable'
-                              : friendlyStatus(data['status']),
+                              : attendanceMachineStatus(data['status']),
                         ),
                         if (data['check_in_time'] != null)
                           Text(
                             'In: ${displayDate(data['check_in_time'])}',
+                            style: const TextStyle(fontSize: 11),
+                          ),
+                        if (data['check_out_time'] != null)
+                          Text(
+                            'Out: ${displayDate(data['check_out_time'])}',
                             style: const TextStyle(fontSize: 11),
                           ),
                       ],
@@ -731,13 +765,7 @@ class _BmDashboardState extends State<BmDashboard> with WidgetsBindingObserver {
                   ),
                   OutlinedButton(
                     onPressed: () => select(2),
-                    child: Text(
-                      data['can_check_out'] == true
-                          ? 'Check out'
-                          : data['can_check_in'] == true
-                          ? 'Check in'
-                          : 'View',
-                    ),
+                    child: const Text('View records'),
                   ),
                 ],
               ),
