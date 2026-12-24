@@ -46,3 +46,11 @@ flutter build apk --debug --dart-define=API_BASE_URL=https://dev.bluemarketing.c
 ```
 
 Do not submit real stock, labour, or approval writes as part of first-time UI verification.
+
+
+## Shared motion refinement (24 December 2026)
+
+The existing approved visual identity remains unchanged. Cold-start branding is a short, one-shot Smart Developer ERP wordmark reveal: a luminous cyan/teal orb sweeps across the title and settles above the original brand icon. It completes independently of API/session restoration and does not replay on logout, account or project changes. Reduced-motion settings bypass it.
+- Dashboard uses an accessible curved capsule navigation surface, travelling selected indicator, lifted selected icon and persistent labels; disabled permissions remain disabled. More opens the same drawer rather than changing the current tab.
+- Drawer retains native back/swipe/focus semantics, with a curved edge, softly highlighted active destination and staggered entrance. Existing business modules and action callbacks are retained.
+- Routes use unified subtle slide/fade/scale; dashboard tab switches, actionable primary buttons, dialogs, validation shake and radial loading indicators share the motion rules. Reduced-motion disables nonessential motion; no extra Flutter dependencies or audio added.

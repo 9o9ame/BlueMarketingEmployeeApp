@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'dart:io';
+
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 
 const employeeAlertChannel = 'smart_developer_erp_alerts';
@@ -34,9 +35,8 @@ class EmployeeAlertHint {
     final p = int.tryParse(data['project_id']?.toString() ?? '') ?? project;
     final rev = data['revision']?.toString() ?? 'initial';
     if (id == null ||
-        !RegExp(
-          r'^[a-fA-F0-9]{8}-(?:[a-fA-F0-9]{4}-){3}[a-fA-F0-9]{12}$',
-        ).hasMatch(id) ||
+        !RegExp(r'^[a-fA-F0-9]{8}-(?:[a-fA-F0-9]{4}-){3}[a-fA-F0-9]{12}$')
+            .hasMatch(id) ||
         p == null ||
         p < 1 ||
         (project != null && p != project) ||
@@ -282,6 +282,9 @@ class EmployeeNativeAlerts {
         ),
         payload: hint.payload,
       );
+      if (!_active || session != _session) {
+        await _plugin.cancel(id: id, tag: hint.tag);
+      }
     } catch (_) {}
   }
 
@@ -296,5 +299,8 @@ class EmployeeNativeAlerts {
         await _plugin.cancelAll();
       } catch (_) {}
     }
+    // Initialization may consume an old native launch payload while signing
+    // out. Never deliver that pending tap into a later signed-in account.
+    _pending = null;
   }
 }

@@ -1,7 +1,10 @@
+import 'dart:async';
 import 'dart:convert';
+
 import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+
 import 'biometric_unlock.dart';
 import 'remembered_accounts.dart';
 import 'crm_screens.dart';
@@ -11,8 +14,10 @@ import 'approval_screens.dart';
 import 'project_reports.dart';
 import 'premium_design.dart';
 import 'employee_feedback.dart';
+import 'employee_motion.dart';
 import 'employee_attendance.dart';
 import 'employee_alerts.dart';
+import 'employee_inbox_sync.dart';
 
 const apiHost = String.fromEnvironment(
   'API_BASE_URL',
@@ -22,6 +27,8 @@ const tokenStorage = FlutterSecureStorage();
 const tokenKey = 'bm_access_token';
 const biometricFlagKey = 'bm_biometric_enabled';
 const rememberedEmailKey = 'bm_remembered_email';
+const rememberedProjectKey = 'bm_session_project';
+const tokenHostKey = 'bm_session_host';
 
 class ApiRequestException implements Exception {
   const ApiRequestException(this.statusCode, this.message);
@@ -43,6 +50,36 @@ class ApiClient {
   final String host;
   final http.Client client;
   String? token;
+  bool sessionClosing = false;
+  void Function(String)? onUnauthorized;
+  Future<void> _deviceRegistration = Future.value();
+
+  /// Serialize registrations across dashboard instances and prevent new device
+  /// registrations once a root logout has begun.
+  Future<void> registerDevice(String deviceToken, String session) {
+    final job = _deviceRegistration.catchError((Object _) {}).then((_) async {
+      if (sessionClosing || token != session) return;
+      await call(
+        'POST',
+        'devices',
+        data: {'token': deviceToken, 'platform': 'android'},
+      );
+    });
+    _deviceRegistration = job;
+    return job;
+  }
+
+  Future<void> waitForDeviceRegistration() =>
+      _deviceRegistration.catchError((Object _) {});
+
+  void _checkUnauthorized(http.Response response, String? session) {
+    if (response.statusCode == 401 &&
+        session != null &&
+        session == token &&
+        !sessionClosing)
+      onUnauthorized?.call(session);
+  }
+
   Future<Map<String, dynamic>> call(
     String method,
     String endpoint, {
@@ -55,17 +92,21 @@ class ApiClient {
       );
     }
     final base = host.replaceFirst(RegExp(r'/$'), '');
-    final uri = Uri.parse(
-      '$base/api/v1/mobile/$endpoint',
-    ).replace(queryParameters: query);
+    final uri = Uri.parse('$base/api/v1/mobile/$endpoint')
+        .replace(queryParameters: query);
     final request = http.Request(method, uri)
       ..headers['Accept'] = 'application/json'
       ..headers['Content-Type'] = 'application/json';
-    if (token != null) request.headers['Authorization'] = 'Bearer $token';
+    final requestToken = endpoint == 'auth/login' ? null : token;
+    if (requestToken != null)
+      request.headers['Authorization'] = 'Bearer $requestToken';
     if (data != null) request.body = jsonEncode(data);
     final response = await http.Response.fromStream(
       await client.send(request).timeout(const Duration(seconds: 30)),
     );
+    if (endpoint != 'auth/me' && endpoint != 'auth/logout') {
+      _checkUnauthorized(response, requestToken);
+    }
     return _decode(response);
   }
 
@@ -83,14 +124,16 @@ class ApiClient {
       'POST',
       Uri.parse('$base/api/v1/mobile/$endpoint'),
     )..headers['Accept'] = 'application/json';
-    if (token != null) request.headers['Authorization'] = 'Bearer $token';
+    final requestToken = token;
+    if (requestToken != null)
+      request.headers['Authorization'] = 'Bearer $requestToken';
     request.fields.addAll(data.map((k, v) => MapEntry(k, v.toString())));
     request.files.add(await http.MultipartFile.fromPath('attachment', path));
-    return _decode(
-      await http.Response.fromStream(
-        await client.send(request).timeout(const Duration(seconds: 30)),
-      ),
+    final response = await http.Response.fromStream(
+      await client.send(request).timeout(const Duration(seconds: 30)),
     );
+    _checkUnauthorized(response, requestToken);
+    return _decode(response);
   }
 
   Map<String, dynamic> _decode(http.Response response) {
@@ -113,9 +156,9 @@ class ApiClient {
         response.statusCode,
         [
           result['message']?.toString() ?? 'Request failed',
-          ...objectOf(
-            result['errors'],
-          ).values.expand((v) => listOf(v)).map((e) => e.toString()),
+          ...objectOf(result['errors']).values
+              .expand((v) => listOf(v))
+              .map((e) => e.toString()),
         ].toSet().join('\n'),
       );
     }
@@ -194,14 +237,23 @@ void main() {
 }
 
 class BlueMarketingLiveApp extends StatefulWidget {
-  const BlueMarketingLiveApp({super.key});
+  const BlueMarketingLiveApp({
+    super.key,
+    this.apiClient,
+    this.storage = tokenStorage,
+    this.biometricUnlock,
+  });
+  final ApiClient? apiClient;
+  final FlutterSecureStorage storage;
+  final BiometricUnlock? biometricUnlock;
   @override
   State<BlueMarketingLiveApp> createState() => _BlueMarketingLiveAppState();
 }
 
 class _BlueMarketingLiveAppState extends State<BlueMarketingLiveApp>
     with WidgetsBindingObserver {
-  late final ApiClient api = ApiClient(apiHost);
+  late final ApiClient api = widget.apiClient ?? ApiClient(apiHost);
+  FlutterSecureStorage get storage => widget.storage;
   final navigatorKey = GlobalKey<NavigatorState>();
   Map<String, dynamic>? profile;
   String? error;
@@ -211,33 +263,21 @@ class _BlueMarketingLiveAppState extends State<BlueMarketingLiveApp>
   bool projectChosen = false;
   String? rememberedEmail;
   List<String> savedAccounts = const [];
-  late final accountVault = RememberedAccounts(tokenStorage);
-  final biometric = BiometricUnlock();
+  late final accountVault = RememberedAccounts(storage);
+  late final biometric = widget.biometricUnlock ?? BiometricUnlock();
   bool _biometricPromptInProgress = false;
-  bool _lockOnResume = false;
+  bool _restoreFailed = false;
 
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
-    restore();
-  }
-
-  @override
-  void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.paused ||
-        state == AppLifecycleState.hidden) {
-      if (biometricsEnabled && profile != null && !_biometricPromptInProgress) {
-        _lockOnResume = true;
+    api.onUnauthorized = (session) {
+      if (mounted && api.token == session && !api.sessionClosing) {
+        unawaited(_invalidateExpiredToken());
       }
-    } else if (state == AppLifecycleState.resumed &&
-        _lockOnResume &&
-        biometricsEnabled &&
-        profile != null &&
-        !_biometricPromptInProgress) {
-      _lockOnResume = false;
-      _unlockOnResume();
-    }
+    };
+    restore();
   }
 
   Future<bool> _verifyOnDevice() async {
@@ -252,57 +292,26 @@ class _BlueMarketingLiveAppState extends State<BlueMarketingLiveApp>
     }
   }
 
-  Future<void> _unlockOnResume() async {
-    // Close any sensitive module route before showing the biometric prompt.
-    navigatorKey.currentState?.popUntil((route) => route.isFirst);
-    final selected = projectId;
-    final wasChosen = projectChosen;
-    setState(() {
-      loading = true;
-      profile = null;
-      error = null;
-    });
-    try {
-      if (await _verifyOnDevice()) {
-        await _fetchCurrentUser();
-        if (selected != null &&
-            listOf(
-              profile?['projects'],
-            ).map(objectOf).any((p) => numberOf(p['id']) == selected)) {
-          projectId = selected;
-          projectChosen = wasChosen;
-        }
-      } else {
-        error = 'Unlock cancelled. Use fingerprint again or sign in.';
-      }
-    } on ApiRequestException catch (requestError) {
-      if (requestError.statusCode == 401) {
-        await _invalidateExpiredToken();
-      }
-      error = requestError.message;
-    } catch (_) {
-      error = 'Unable to unlock. Retry fingerprint or use your password.';
-    } finally {
-      if (mounted) {
-        setState(() => loading = false);
-      }
-    }
-  }
-
-  void setProfile(Map<String, dynamic> data) {
+  void setProfile(Map<String, dynamic> data, {int? restoredProject}) {
     profile = data;
     final projects = listOf(data['projects']);
-    // Every multi-project user explicitly chooses the working project.
-    projectChosen = projects.length <= 1;
-    projectId = projectChosen && projects.isNotEmpty
+    // Restore a previously selected project only if the current server
+    // profile still authorizes it. First login still requires a project choice.
+    final allowed =
+        restoredProject != null &&
+        projects.map(objectOf).any((p) => numberOf(p['id']) == restoredProject);
+    projectChosen = allowed || projects.length <= 1;
+    projectId = allowed
+        ? restoredProject
+        : projectChosen && projects.isNotEmpty
         ? numberOf(objectOf(projects.first)['id'])
         : null;
   }
 
   Future<void> chooseProject(int id) async {
-    final allowed = listOf(
-      profile?['projects'],
-    ).map(objectOf).any((project) => numberOf(project['id']) == id);
+    final allowed = listOf(profile?['projects'])
+        .map(objectOf)
+        .any((project) => numberOf(project['id']) == id);
     if (!allowed) {
       return;
     }
@@ -310,17 +319,30 @@ class _BlueMarketingLiveAppState extends State<BlueMarketingLiveApp>
       projectId = id;
       projectChosen = true;
     });
+    try {
+      await storage.write(key: rememberedProjectKey, value: '$id');
+    } catch (_) {
+      // An optional project preference never prevents live access.
+    }
   }
 
   Future<void> configureBiometrics(bool enabled) async {
-    if (enabled && !await _verifyOnDevice()) {
-      throw Exception('Fingerprint or face verification was not completed.');
+    if (enabled) {
+      final email = rememberedEmail;
+      if (email == null || !await accountVault.hasPassword(email)) {
+        throw Exception(
+          'Sign in once with Remember for fingerprint selected to securely save your credential.',
+        );
+      }
+      if (!await _verifyOnDevice()) {
+        throw Exception('Fingerprint or face verification was not completed.');
+      }
     }
     if (!enabled) {
       // Explicitly disabling biometric login destroys saved login passwords.
       await accountVault.clearPasswords();
     }
-    await tokenStorage.write(key: biometricFlagKey, value: enabled ? '1' : '0');
+    await storage.write(key: biometricFlagKey, value: enabled ? '1' : '0');
     if (mounted) {
       setState(() {
         biometricsEnabled = enabled;
@@ -330,14 +352,56 @@ class _BlueMarketingLiveAppState extends State<BlueMarketingLiveApp>
 
   Future<void> _fetchCurrentUser() async {
     final response = await api.call('GET', 'auth/me');
-    setProfile(objectOf(response['data']));
+    final selected = int.tryParse(
+      await storage.read(key: rememberedProjectKey) ?? '',
+    );
+    setProfile(objectOf(response['data']), restoredProject: selected);
+  }
+
+  Future<void> _clearLocalSession() async {
+    // Token removal precedes plugin/network work so a crash cannot restore an
+    // explicitly revoked or invalid session.
+    api.token = null;
+    profile = null;
+    projectId = null;
+    projectChosen = false;
+    _restoreFailed = false;
+    await storage.delete(key: tokenKey);
+    await storage.delete(key: tokenHostKey);
+    await storage.delete(key: rememberedProjectKey);
+    await EmployeePushBridge.clearDeviceAlerts();
+    navigatorKey.currentState?.popUntil((route) => route.isFirst);
+    if (mounted) {
+      setState(() {
+        profile = null;
+        projectId = null;
+        projectChosen = false;
+        _restoreFailed = false;
+      });
+    }
   }
 
   Future<void> _invalidateExpiredToken() async {
-    await EmployeeNativeAlerts.instance.signOut();
-    api.token = null;
-    await tokenStorage.delete(key: tokenKey);
-    // Keep biometric preference and explicit remembered credentials.
+    if (api.sessionClosing) return;
+    api.sessionClosing = true;
+    if (mounted) setState(() => loading = true);
+    try {
+      await api.waitForDeviceRegistration();
+      await _clearLocalSession();
+      error = 'Session expired or access revoked. Please sign in again.';
+    } finally {
+      api.sessionClosing = false;
+      if (mounted) setState(() => loading = false);
+    }
+  }
+
+  Future<void> _persistToken(String token) async {
+    // Keep environment tokens separate: never send a saved staging token to
+    // production (old installations without a host marker are migrated once).
+    await storage.delete(key: rememberedProjectKey);
+    await storage.write(key: tokenHostKey, value: api.host);
+    await storage.write(key: tokenKey, value: token);
+    api.token = token;
   }
 
   Future<void> _loginFromVault(String email) async {
@@ -358,72 +422,61 @@ class _BlueMarketingLiveAppState extends State<BlueMarketingLiveApp>
     if (token == null || token.isEmpty) {
       throw const FormatException('Login token missing.');
     }
-    api.token = token;
-    await tokenStorage.write(key: tokenKey, value: token);
+    await _persistToken(token);
     rememberedEmail = email;
-    await tokenStorage.write(key: rememberedEmailKey, value: email);
+    await storage.write(key: rememberedEmailKey, value: email);
     await accountVault.recordLogin(email);
     savedAccounts = await accountVault.list();
     setProfile(data);
   }
 
   Future<void> restore() async {
+    if (mounted)
+      setState(() {
+        loading = true;
+        _restoreFailed = false;
+        error = null;
+      });
     try {
-      biometricsEnabled =
-          (await tokenStorage.read(key: biometricFlagKey)) == '1';
+      biometricsEnabled = (await storage.read(key: biometricFlagKey)) == '1';
       savedAccounts = await accountVault.list();
-      rememberedEmail = await tokenStorage.read(key: rememberedEmailKey);
+      rememberedEmail = await storage.read(key: rememberedEmailKey);
       rememberedEmail ??= savedAccounts.isEmpty ? null : savedAccounts.first;
-      api.token = await tokenStorage.read(key: tokenKey);
+      api.token = await storage.read(key: tokenKey);
+      final savedHost = await storage.read(key: tokenHostKey);
+      if (api.token != null && savedHost != null && savedHost != api.host) {
+        await _clearLocalSession();
+        return;
+      }
       if (api.token != null) {
-        final allowed = !biometricsEnabled || await _verifyOnDevice();
-        if (allowed) {
-          try {
-            await _fetchCurrentUser();
-          } on ApiRequestException catch (problem) {
-            if (problem.statusCode != 401) {
-              rethrow;
-            }
-            await _invalidateExpiredToken();
-            if (biometricsEnabled &&
-                rememberedEmail != null &&
-                await accountVault.hasPassword(rememberedEmail!)) {
-              // Re-use the biometric check that just succeeded.
-              await _loginFromVault(rememberedEmail!);
-            } else {
-              error = 'Session expired. Please sign in again.';
-            }
-          }
-        } else {
-          error = 'Unlock cancelled. Tap fingerprint to retry.';
-        }
-      } else if (biometricsEnabled &&
-          rememberedEmail != null &&
-          await accountVault.hasPassword(rememberedEmail!)) {
-        // Explicit logout revoked the token, so obtain a NEW token via the
-        // registered auth/login API after checking a stored credential.
-        if (await _verifyOnDevice()) {
-          await _loginFromVault(rememberedEmail!);
-        } else {
-          error = 'Unlock cancelled. Tap fingerprint to retry.';
-        }
+        // Closing or reopening is NOT logging out. Validate the encrypted
+        // bearer token with the server without a password/fingerprint prompt.
+        await _fetchCurrentUser();
+        await storage.write(key: tokenHostKey, value: api.host);
       }
+      // No token: show the login screen. Even with remembered biometric
+      // credentials, only an explicit fingerprint action starts a new login.
+      // Finish any device cleanup interrupted by process termination.
+      if (api.token == null) await EmployeePushBridge.clearDeviceAlerts();
     } on ApiRequestException catch (problem) {
-      error = problem.message;
-    } catch (_) {
-      error = 'Could not restore the session. Sign in or retry fingerprint.';
-    } finally {
-      if (mounted) {
-        setState(() => loading = false);
+      if (problem.statusCode == 401 || problem.statusCode == 403) {
+        await _invalidateExpiredToken();
+      } else {
+        _restoreFailed = api.token != null;
+        error = problem.message;
       }
+    } catch (_) {
+      _restoreFailed = api.token != null;
+      error = 'Unable to restore the session. Check your connection and retry.';
+    } finally {
+      if (mounted) setState(() => loading = false);
     }
   }
 
   Future<void> retryBiometric([String? chosenEmail]) async {
     if (!biometricsEnabled) {
       setState(
-        () => error =
-            'Enable fingerprint sign-in by choosing Remember for fingerprint at login.',
+        () => error = 'Enable fingerprint sign-in by choosing Remember for fingerprint at login.',
       );
       return;
     }
@@ -478,8 +531,7 @@ class _BlueMarketingLiveAppState extends State<BlueMarketingLiveApp>
     } else if (mounted) {
       setState(() {
         rememberedEmail = email;
-        error =
-            'Account selected. Use its password or Android Autofill to sign in.';
+        error = 'Account selected. Use its password or Android Autofill to sign in.';
       });
     }
   }
@@ -502,9 +554,8 @@ class _BlueMarketingLiveAppState extends State<BlueMarketingLiveApp>
       if (token == null || token.isEmpty) {
         throw const FormatException('Login token missing.');
       }
-      api.token = token;
-      await tokenStorage.write(key: tokenKey, value: token);
-      await tokenStorage.write(key: rememberedEmailKey, value: cleanEmail);
+      await _persistToken(token);
+      await storage.write(key: rememberedEmailKey, value: cleanEmail);
       rememberedEmail = cleanEmail;
       try {
         await accountVault.recordLogin(cleanEmail);
@@ -534,17 +585,20 @@ class _BlueMarketingLiveAppState extends State<BlueMarketingLiveApp>
     bool remember,
   ) async {
     await login(email, password);
-    if (!remember || profile == null) {
+    final session = api.token;
+    if (!remember || profile == null || session == null) {
       return;
     }
     // Never save passwords silently: this checkbox requires explicit opt-in,
     // and a successful device biometric prompt gates the first save.
-    if (!await _verifyOnDevice()) {
+    if (!await _verifyOnDevice() ||
+        api.token != session ||
+        api.sessionClosing) {
       return;
     }
     try {
       await accountVault.rememberPassword(email, password);
-      await tokenStorage.write(key: biometricFlagKey, value: '1');
+      await storage.write(key: biometricFlagKey, value: '1');
       if (mounted) {
         setState(() {
           biometricsEnabled = true;
@@ -556,29 +610,50 @@ class _BlueMarketingLiveAppState extends State<BlueMarketingLiveApp>
   }
 
   Future<void> logout() async {
-    await EmployeeNativeAlerts.instance.signOut();
+    if (api.sessionClosing) return;
+    api.sessionClosing = true;
     setState(() => loading = true);
+    Object? failure;
     try {
-      await api.call('POST', 'auth/logout');
-    } catch (_) {
-      // Never keep the current server token after explicit logout.
-    }
-    api.token = null;
-    await tokenStorage.delete(key: tokenKey);
-    if (mounted) {
-      setState(() {
-        profile = null;
-        projectId = null;
-        projectChosen = false;
-        error = null;
-        loading = false;
-      });
+      // Block new registrations immediately and drain in-flight ones before
+      // revoking the bearer. Successful server logout removes the usable
+      // session and its push binding.
+      await api.waitForDeviceRegistration();
+      if (api.token != null) {
+        try {
+          await api.call('POST', 'auth/logout');
+        } on ApiRequestException catch (problem) {
+          if (problem.statusCode != 401 && problem.statusCode != 403) rethrow;
+        }
+      }
+      await _clearLocalSession();
+      error = null;
+    } catch (problem) {
+      // A network error is NOT proof of server revocation. Do not promise
+      // that background push has stopped until logout is acknowledged.
+      failure = problem;
+    } finally {
+      api.sessionClosing = false;
+      if (mounted) {
+        setState(() => loading = false);
+        if (failure != null) {
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            final ctx = navigatorKey.currentContext;
+            if (mounted && ctx != null)
+              EmployeeFeedback.failure(
+                ctx,
+                'Could not sign out securely. Check your connection and retry.',
+              );
+          });
+        }
+      }
     }
   }
 
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    api.onUnauthorized = null;
     api.close();
     super.dispose();
   }
@@ -638,8 +713,8 @@ class _BlueMarketingLiveAppState extends State<BlueMarketingLiveApp>
       ),
       pageTransitionsTheme: const PageTransitionsTheme(
         builders: {
-          TargetPlatform.android: ZoomPageTransitionsBuilder(),
-          TargetPlatform.iOS: ZoomPageTransitionsBuilder(),
+          TargetPlatform.android: EmployeePageTransitionsBuilder(),
+          TargetPlatform.iOS: EmployeePageTransitionsBuilder(),
         },
       ),
       inputDecorationTheme: InputDecorationTheme(
@@ -660,34 +735,67 @@ class _BlueMarketingLiveAppState extends State<BlueMarketingLiveApp>
         ),
       ),
     ),
-    home: loading
-        ? const Scaffold(body: Center(child: CircularProgressIndicator()))
-        : profile == null
-        ? LoginScreen(
-            onLogin: login,
-            error: error,
-            onLoginRemembered: loginRemembered,
-            savedAccounts: savedAccounts,
-            onSavedAccount: selectSavedAccount,
-            rememberedEmail: rememberedEmail,
-            showFingerprint: true,
-            onFingerprint: () => retryBiometric(),
-          )
-        : !projectChosen
-        ? ProjectSelectionScreen(
-            profile: profile!,
-            onSelect: chooseProject,
-            onLogout: logout,
-          )
-        : HomeScreen(
-            api: api,
-            profile: profile!,
-            projectId: projectId,
-            onProject: (value) => setState(() => projectId = value),
-            onLogout: logout,
-            biometricsEnabled: biometricsEnabled,
-            onBiometricsChanged: configureBiometrics,
-          ),
+    home: EmployeeStartupGate(
+      logo: const BmLogo(size: 82),
+      child: loading
+          ? const Scaffold(body: Center(child: EmployeeMotionLoader()))
+          : _restoreFailed
+          ? Scaffold(
+              body: Center(
+                child: Padding(
+                  padding: const EdgeInsets.all(24),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      const BmLogo(size: 64),
+                      const SizedBox(height: 18),
+                      Text(
+                        error ?? 'Unable to reconnect.',
+                        textAlign: TextAlign.center,
+                      ),
+                      const SizedBox(height: 16),
+                      FilledButton(
+                        onPressed: restore,
+                        child: const Text('Retry connection'),
+                      ),
+                      TextButton(
+                        onPressed: logout,
+                        child: const Text('Sign out'),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            )
+          : profile == null
+          ? LoginScreen(
+              onLogin: login,
+              error: error,
+              onLoginRemembered: loginRemembered,
+              savedAccounts: savedAccounts,
+              onSavedAccount: selectSavedAccount,
+              rememberedEmail: rememberedEmail,
+              showFingerprint: biometricsEnabled,
+              onFingerprint: () => retryBiometric(),
+            )
+          : !projectChosen
+          ? ProjectSelectionScreen(
+              profile: profile!,
+              onSelect: chooseProject,
+              onLogout: logout,
+            )
+          : HomeScreen(
+              api: api,
+              profile: profile!,
+              projectId: projectId,
+              onProject: (value) {
+                if (value != null) unawaited(chooseProject(value));
+              },
+              onLogout: logout,
+              biometricsEnabled: biometricsEnabled,
+              onBiometricsChanged: configureBiometrics,
+            ),
+    ),
   );
 }
 
@@ -856,173 +964,176 @@ class _LoginScreenState extends State<LoginScreen> {
                     ),
                     const SizedBox(height: 30),
 
-                    BmSoftCard(
-                      padding: const EdgeInsets.all(20),
-                      child: ValidationShake(
-                        attempt: validationAttempt,
-                        child: Form(
-                          key: form,
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.stretch,
-                            children: [
-                              const Text(
-                                'Sign in to your account',
-                                style: TextStyle(
-                                  fontSize: 22,
-                                  fontWeight: FontWeight.w900,
-                                  color: BmColors.navy,
-                                ),
-                              ),
-                              const Text(
-                                'Access your tasks, leads, projects and employee tools.',
-                              ),
-                              const SizedBox(height: 16),
-                              TextFormField(
-                                controller: email,
-                                autovalidateMode:
-                                    AutovalidateMode.onUserInteraction,
-                                keyboardType: TextInputType.emailAddress,
-                                autofillHints: const [AutofillHints.email],
-                                onTap: suggestHistory,
-                                decoration: InputDecoration(
-                                  labelText: 'Work email',
-                                  prefixIcon: const Icon(
-                                    Icons.person_outline_rounded,
-                                  ),
-                                  suffixIcon: widget.savedAccounts.isEmpty
-                                      ? null
-                                      : IconButton(
-                                          tooltip: 'Choose recent account',
-                                          icon: const Icon(
-                                            Icons.manage_accounts_rounded,
-                                          ),
-                                          onPressed: chooseAccount,
-                                        ),
-                                ),
-                                validator: (value) =>
-                                    value?.contains('@') == true
-                                    ? null
-                                    : 'Enter a valid email',
-                              ),
-                              const SizedBox(height: 15),
-                              TextFormField(
-                                controller: password,
-                                obscureText: obscure,
-                                autovalidateMode:
-                                    AutovalidateMode.onUserInteraction,
-                                autofillHints: const [AutofillHints.password],
-                                onTap: suggestHistory,
-                                decoration: InputDecoration(
-                                  labelText: 'Password',
-                                  prefixIcon: const Icon(
-                                    Icons.lock_outline_rounded,
-                                  ),
-                                  suffixIcon: IconButton(
-                                    icon: Icon(
-                                      obscure
-                                          ? Icons.visibility_outlined
-                                          : Icons.visibility_off_outlined,
-                                    ),
-                                    onPressed: () =>
-                                        setState(() => obscure = !obscure),
-                                  ),
-                                ),
-                                validator: (value) => value?.isNotEmpty == true
-                                    ? null
-                                    : 'Enter password',
-                              ),
-                              if (widget.savedAccounts.isNotEmpty) ...[
-                                const SizedBox(height: 8),
-                                TextButton.icon(
-                                  onPressed: chooseAccount,
-                                  icon: const Icon(Icons.history_rounded),
-                                  label: const Text('Use a recent account'),
-                                ),
-                              ],
-                              if (widget.error != null) ...[
-                                const SizedBox(height: 10),
-                                Text(
-                                  widget.error!,
-                                  style: const TextStyle(color: Colors.red),
-                                ),
-                              ],
-                              const SizedBox(height: 12),
-                              CheckboxListTile(
-                                contentPadding: EdgeInsets.zero,
-                                dense: true,
-                                value: saveForFingerprint,
-                                onChanged: (value) => setState(
-                                  () => saveForFingerprint = value ?? false,
-                                ),
-                                controlAffinity:
-                                    ListTileControlAffinity.leading,
-                                title: const Text(
-                                  'Remember for fingerprint sign-in',
+                    EmployeeFocusGlow(
+                      child: BmSoftCard(
+                        padding: const EdgeInsets.all(20),
+                        child: ValidationShake(
+                          attempt: validationAttempt,
+                          child: Form(
+                            key: form,
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
+                              children: [
+                                const Text(
+                                  'Sign in to your account',
                                   style: TextStyle(
-                                    fontSize: 12,
-                                    fontWeight: FontWeight.w700,
+                                    fontSize: 22,
+                                    fontWeight: FontWeight.w900,
+                                    color: BmColors.navy,
                                   ),
                                 ),
-                                subtitle: const Text(
-                                  'Optional encrypted password storage; '
-                                  'requires biometric verification.',
-                                  style: TextStyle(fontSize: 10),
+                                const Text(
+                                  'Access your tasks, leads, projects and employee tools.',
                                 ),
-                              ),
-                              const SizedBox(height: 12),
-                              BmPrimaryButton(
-                                label: 'Secure sign in',
-                                onPressed: !apiHost.startsWith('https://')
-                                    ? null
-                                    : () async {
-                                        if (form.currentState!.validate()) {
-                                          if (widget.onLoginRemembered !=
-                                              null) {
-                                            widget.onLoginRemembered!(
-                                              email.text.trim(),
-                                              password.text,
-                                              saveForFingerprint,
-                                            );
+                                const SizedBox(height: 16),
+                                TextFormField(
+                                  controller: email,
+                                  autovalidateMode:
+                                      AutovalidateMode.onUserInteraction,
+                                  keyboardType: TextInputType.emailAddress,
+                                  autofillHints: const [AutofillHints.email],
+                                  onTap: suggestHistory,
+                                  decoration: InputDecoration(
+                                    labelText: 'Work email',
+                                    prefixIcon: const Icon(
+                                      Icons.person_outline_rounded,
+                                    ),
+                                    suffixIcon: widget.savedAccounts.isEmpty
+                                        ? null
+                                        : IconButton(
+                                            tooltip: 'Choose recent account',
+                                            icon: const Icon(
+                                              Icons.manage_accounts_rounded,
+                                            ),
+                                            onPressed: chooseAccount,
+                                          ),
+                                  ),
+                                  validator: (value) =>
+                                      value?.contains('@') == true
+                                      ? null
+                                      : 'Enter a valid email',
+                                ),
+                                const SizedBox(height: 15),
+                                TextFormField(
+                                  controller: password,
+                                  obscureText: obscure,
+                                  autovalidateMode:
+                                      AutovalidateMode.onUserInteraction,
+                                  autofillHints: const [AutofillHints.password],
+                                  onTap: suggestHistory,
+                                  decoration: InputDecoration(
+                                    labelText: 'Password',
+                                    prefixIcon: const Icon(
+                                      Icons.lock_outline_rounded,
+                                    ),
+                                    suffixIcon: IconButton(
+                                      icon: Icon(
+                                        obscure
+                                            ? Icons.visibility_outlined
+                                            : Icons.visibility_off_outlined,
+                                      ),
+                                      onPressed: () =>
+                                          setState(() => obscure = !obscure),
+                                    ),
+                                  ),
+                                  validator: (value) =>
+                                      value?.isNotEmpty == true
+                                      ? null
+                                      : 'Enter password',
+                                ),
+                                if (widget.savedAccounts.isNotEmpty) ...[
+                                  const SizedBox(height: 8),
+                                  TextButton.icon(
+                                    onPressed: chooseAccount,
+                                    icon: const Icon(Icons.history_rounded),
+                                    label: const Text('Use a recent account'),
+                                  ),
+                                ],
+                                if (widget.error != null) ...[
+                                  const SizedBox(height: 10),
+                                  Text(
+                                    widget.error!,
+                                    style: const TextStyle(color: Colors.red),
+                                  ),
+                                ],
+                                const SizedBox(height: 12),
+                                CheckboxListTile(
+                                  contentPadding: EdgeInsets.zero,
+                                  dense: true,
+                                  value: saveForFingerprint,
+                                  onChanged: (value) => setState(
+                                    () => saveForFingerprint = value ?? false,
+                                  ),
+                                  controlAffinity:
+                                      ListTileControlAffinity.leading,
+                                  title: const Text(
+                                    'Remember for fingerprint sign-in',
+                                    style: TextStyle(
+                                      fontSize: 12,
+                                      fontWeight: FontWeight.w700,
+                                    ),
+                                  ),
+                                  subtitle: const Text(
+                                    'Optional encrypted password storage; '
+                                    'requires biometric verification.',
+                                    style: TextStyle(fontSize: 10),
+                                  ),
+                                ),
+                                const SizedBox(height: 12),
+                                BmPrimaryButton(
+                                  label: 'Secure sign in',
+                                  onPressed: !apiHost.startsWith('https://')
+                                      ? null
+                                      : () async {
+                                          if (form.currentState!.validate()) {
+                                            if (widget.onLoginRemembered !=
+                                                null) {
+                                              widget.onLoginRemembered!(
+                                                email.text.trim(),
+                                                password.text,
+                                                saveForFingerprint,
+                                              );
+                                            } else {
+                                              widget.onLogin(
+                                                email.text.trim(),
+                                                password.text,
+                                              );
+                                            }
                                           } else {
-                                            widget.onLogin(
-                                              email.text.trim(),
-                                              password.text,
+                                            setState(() => validationAttempt++);
+                                            await EmployeeFeedback.failure(
+                                              context,
+                                              'Enter your work email and password.',
                                             );
                                           }
-                                        } else {
-                                          setState(() => validationAttempt++);
-                                          await EmployeeFeedback.failure(
-                                            context,
-                                            'Enter your work email and password.',
-                                          );
-                                        }
-                                      },
-                              ),
-                              if (widget.showFingerprint &&
-                                  widget.onFingerprint != null) ...[
+                                        },
+                                ),
+                                if (widget.showFingerprint &&
+                                    widget.onFingerprint != null) ...[
+                                  const SizedBox(height: 13),
+                                  OutlinedButton.icon(
+                                    icon: const Icon(
+                                      Icons.fingerprint_rounded,
+                                      size: 26,
+                                    ),
+                                    label: const Text(
+                                      'Sign in with fingerprint / face',
+                                    ),
+                                    onPressed: widget.onFingerprint,
+                                  ),
+                                ],
                                 const SizedBox(height: 13),
-                                OutlinedButton.icon(
-                                  icon: const Icon(
-                                    Icons.fingerprint_rounded,
-                                    size: 26,
+                                const Text(
+                                  'Recent emails are remembered. Passwords are saved '
+                                  'only if you select biometric sign-in.',
+                                  textAlign: TextAlign.center,
+                                  style: TextStyle(
+                                    color: BmColors.muted,
+                                    fontSize: 11,
                                   ),
-                                  label: const Text(
-                                    'Sign in with fingerprint / face',
-                                  ),
-                                  onPressed: widget.onFingerprint,
                                 ),
                               ],
-                              const SizedBox(height: 13),
-                              const Text(
-                                'Recent emails are remembered. Passwords are saved '
-                                'only if you select biometric sign-in.',
-                                textAlign: TextAlign.center,
-                                style: TextStyle(
-                                  color: BmColors.muted,
-                                  fontSize: 11,
-                                ),
-                              ),
-                            ],
+                            ),
                           ),
                         ),
                       ),
@@ -1195,7 +1306,7 @@ class HomeScreen extends StatelessWidget {
   final Map<String, dynamic> profile;
   final int? projectId;
   final ValueChanged<int?> onProject;
-  final VoidCallback onLogout;
+  final Future<void> Function() onLogout;
   final bool biometricsEnabled;
   final Future<void> Function(bool) onBiometricsChanged;
 
@@ -1212,12 +1323,12 @@ class HomeScreen extends StatelessWidget {
       return;
     }
     if (path == 'crm/leads' && projectId != null) {
-      final permissions = listOf(
-        profile['permissions'],
-      ).map((e) => e.toString()).toSet();
-      final roles = listOf(
-        profile['role_names'],
-      ).map((e) => e.toString()).toSet();
+      final permissions = listOf(profile['permissions'])
+          .map((e) => e.toString())
+          .toSet();
+      final roles = listOf(profile['role_names'])
+          .map((e) => e.toString())
+          .toSet();
       Navigator.push(
         context,
         MaterialPageRoute<void>(
@@ -1232,12 +1343,12 @@ class HomeScreen extends StatelessWidget {
       );
       return;
     }
-    final permissions = listOf(
-      profile['permissions'],
-    ).map((e) => e.toString()).toSet();
-    final roles = listOf(
-      profile['role_names'],
-    ).map((e) => e.toString()).toSet();
+    final permissions = listOf(profile['permissions'])
+        .map((e) => e.toString())
+        .toSet();
+    final roles = listOf(profile['role_names'])
+        .map((e) => e.toString())
+        .toSet();
     if (path.startsWith('stock/') && projectId != null) {
       final isWorkspace = path == 'stock/entries';
       Navigator.push(
@@ -1332,12 +1443,12 @@ class HomeScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final permissions = listOf(
-      profile['permissions'],
-    ).map((e) => e.toString()).toSet();
-    final roles = listOf(
-      profile['role_names'],
-    ).map((e) => e.toString()).toSet();
+    final permissions = listOf(profile['permissions'])
+        .map((e) => e.toString())
+        .toSet();
+    final roles = listOf(profile['role_names'])
+        .map((e) => e.toString())
+        .toSet();
     final available = allowedModules(
       permissions,
       superadmin:
@@ -1428,14 +1539,14 @@ class _DataScreenState extends State<DataScreen> {
           return ErrorPanel(message: snapshot.error.toString(), retry: reload);
         }
         if (!snapshot.hasData) {
-          return const Center(child: CircularProgressIndicator());
+          return const Center(child: EmployeeMotionLoader());
         }
         final data = snapshot.data!['data'];
         final rows = data is List
             ? data
-            : objectOf(
-                data,
-              ).entries.map((e) => {'key': e.key, 'value': e.value}).toList();
+            : objectOf(data).entries
+                  .map((e) => {'key': e.key, 'value': e.value})
+                  .toList();
         if (rows.isEmpty) {
           return const Center(child: Text('No records found.'));
         }

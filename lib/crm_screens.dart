@@ -1,7 +1,10 @@
 import 'package:flutter/material.dart';
+
+import 'employee_motion.dart';
 import 'live_employee_app.dart';
 import 'premium_design.dart';
 import 'employee_feedback.dart';
+
 import 'package:url_launcher/url_launcher.dart';
 import 'package:file_picker/file_picker.dart';
 
@@ -166,7 +169,7 @@ class _CrmScreenState extends State<CrmScreen> {
             future: data,
             builder: (ctx, snap) {
               if (snap.connectionState == ConnectionState.waiting)
-                return const Center(child: CircularProgressIndicator());
+                return const Center(child: EmployeeMotionLoader());
               if (snap.hasError)
                 return _Problem(message: snap.error.toString(), retry: load);
               final rows = listOf(snap.data?['data']).map(objectOf).toList(),
@@ -392,7 +395,7 @@ class _LeadDetailState extends State<LeadDetail> {
           return _Problem(message: snap.error.toString(), retry: load);
         }
         if (!snap.hasData) {
-          return const Center(child: CircularProgressIndicator());
+          return const Center(child: EmployeeMotionLoader());
         }
         final lead = objectOf(snap.data!['data']);
         final caps = objectOf(lead['capabilities']),

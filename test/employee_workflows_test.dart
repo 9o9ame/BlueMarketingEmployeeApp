@@ -289,7 +289,7 @@ void main() {
             modules: const [],
             onModule: (_) {},
             onProject: (_) {},
-            onLogout: () {},
+            onLogout: () async {},
             biometricsEnabled: false,
             onBiometricsChanged: (_) async {},
           ),

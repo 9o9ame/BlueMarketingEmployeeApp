@@ -1,5 +1,8 @@
 import 'dart:async';
+
 import 'package:flutter/material.dart';
+
+import 'employee_motion.dart';
 import 'premium_design.dart';
 import 'live_employee_app.dart';
 import 'employee_feedback.dart';
@@ -161,7 +164,7 @@ class _TaskNotificationsScreenState extends State<TaskNotificationsScreen> {
             builder: (ctx, snap) {
               if (snap.connectionState == ConnectionState.waiting &&
                   !snap.hasData)
-                return const Center(child: CircularProgressIndicator());
+                return const Center(child: EmployeeMotionLoader());
               if (snap.hasError)
                 return ErrorPanel(message: snap.error.toString(), retry: load);
               final meta = objectOf(snap.data?['meta']),
@@ -311,9 +314,8 @@ Future<void> openEmployeeNotification(
   required Set<String> permissions,
   VoidCallback? onChanged,
 }) async {
-  if (!RegExp(
-    r'^[a-fA-F0-9]{8}-(?:[a-fA-F0-9]{4}-){3}[a-fA-F0-9]{12}$',
-  ).hasMatch(notificationId))
+  if (!RegExp(r'^[a-fA-F0-9]{8}-(?:[a-fA-F0-9]{4}-){3}[a-fA-F0-9]{12}$')
+      .hasMatch(notificationId))
     return;
   final session = api.token,
       r = await api.call(

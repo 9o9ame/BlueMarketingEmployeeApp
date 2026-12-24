@@ -1,7 +1,10 @@
 import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/foundation.dart';
+
+import 'employee_motion.dart';
 
 const employeeBrand = 'Smart Developer ERP';
 
@@ -82,17 +85,22 @@ class EmployeeFeedback {
     barrierDismissible: false,
     barrierLabel: title,
     barrierColor: Colors.black54,
-    transitionDuration: const Duration(milliseconds: 260),
-    transitionBuilder: (ctx, a, _, child) => FadeTransition(
-      opacity: a,
-      child: ScaleTransition(
-        scale: Tween<double>(
-          begin: .86,
-          end: 1,
-        ).animate(CurvedAnimation(parent: a, curve: Curves.easeOutCubic)),
-        child: child,
-      ),
+    transitionDuration: EmployeeMotion.duration(
+      context,
+      const Duration(milliseconds: 280),
     ),
+    transitionBuilder: (ctx, a, _, child) => EmployeeMotion.reduced(ctx)
+        ? child
+        : FadeTransition(
+            opacity: a,
+            child: ScaleTransition(
+              scale: Tween<double>(
+                begin: .86,
+                end: 1,
+              ).animate(CurvedAnimation(parent: a, curve: Curves.easeOutCubic)),
+              child: child,
+            ),
+          ),
     pageBuilder: (ctx, _, __) => AlertDialog(
       icon: Icon(icon, size: 52, color: color),
       title: Text(title),

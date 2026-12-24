@@ -1,6 +1,9 @@
 import 'dart:async';
 import 'dart:math';
+
 import 'package:flutter/material.dart';
+
+import 'employee_motion.dart';
 import 'live_employee_app.dart';
 import 'premium_design.dart';
 import 'employee_feedback.dart';
@@ -232,7 +235,7 @@ class _EmployeeTasksState extends State<EmployeeTasks> {
             future: data,
             builder: (ctx, snap) {
               if (snap.connectionState == ConnectionState.waiting)
-                return const Center(child: CircularProgressIndicator());
+                return const Center(child: EmployeeMotionLoader());
               if (snap.hasError)
                 return ErrorPanel(message: snap.error.toString(), retry: load);
               final rows = listOf(snap.data?['data']).map(objectOf);
@@ -454,13 +457,11 @@ class _EmployeeTaskDetailState extends State<EmployeeTaskDetail> {
       builder: (ctx, snap) {
         if (snap.hasError)
           return ErrorPanel(message: snap.error.toString(), retry: load);
-        if (row == null)
-          return const Center(child: CircularProgressIndicator());
+        if (row == null) return const Center(child: EmployeeMotionLoader());
         final item = row!,
             actions = listOf(item['timer_actions']).map((v) => v.toString()),
-            statuses = listOf(
-              item['allowed_statuses'],
-            ).map((v) => v.toString());
+            statuses = listOf(item['allowed_statuses'])
+                .map((v) => v.toString());
         return RefreshIndicator(
           onRefresh: () async {
             load();

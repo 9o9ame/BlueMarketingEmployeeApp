@@ -144,7 +144,7 @@ void main() {
           onSelect: (id) async {
             chosen = id;
           },
-          onLogout: () {},
+          onLogout: () async {},
         ),
       ),
     );
@@ -194,7 +194,7 @@ void main() {
           onBiometricsChanged: (_) async {},
           onModule: (_) {},
           onProject: (_) {},
-          onLogout: () {},
+          onLogout: () async {},
         ),
       ),
     );
@@ -234,9 +234,9 @@ void main() {
   test('Do not silently delete biometric preference during logout', () {
     final source = File('lib/live_employee_app.dart').readAsStringSync();
     expect(
-      source.contains('tokenStorage.delete(key: biometricFlagKey)'),
+      source.contains('storage.delete(key: biometricFlagKey)'),
       isFalse,
     );
-    expect(source.contains('tokenStorage.delete(key: tokenKey)'), isTrue);
+    expect(source.contains('storage.delete(key: tokenKey)'), isTrue);
   });
 }

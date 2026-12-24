@@ -1,9 +1,11 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+
 import 'package:flutter/foundation.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
+
 import 'live_employee_app.dart';
 import 'employee_alerts.dart';
 
@@ -250,13 +252,15 @@ class EmployeePushBridge {
       !_disposed &&
       g == _generation &&
       _session != null &&
-      api.token == _session;
+      api.token == _session &&
+      !api.sessionClosing;
   bool _valid(int g) => _active && _same(g);
   Future<void> start() async {
     if (!enableFirebasePush ||
         !Platform.isAndroid ||
         _disposed ||
-        api.token == null)
+        api.token == null ||
+        api.sessionClosing)
       return;
     _active = true;
     if (_started && _session == api.token) return;
@@ -274,6 +278,8 @@ class EmployeePushBridge {
         return;
       }
       final m = FirebaseMessaging.instance;
+      await m.setAutoInitEnabled(true);
+      if (!_valid(g)) return;
       if (!await EmployeeNativeAlerts.instance.requestPermission()) {
         _started = false;
         return;
@@ -319,11 +325,7 @@ class EmployeePushBridge {
     if (!_valid(g)) return;
     final job = () async {
       try {
-        await api.call(
-          'POST',
-          'devices',
-          data: {'token': t, 'platform': 'android'},
-        );
+        await api.registerDevice(t, _session!);
       } catch (_) {
         _started = false;
       }
@@ -368,23 +370,28 @@ class EmployeePushBridge {
     _active = false;
   }
 
-  Future<void> unregister() async {
+  /// Root owns logout even when no dashboard was created (project chooser,
+  /// session restore failure or a revoked token). Do not unregister on close
+  /// or background: Firebase retains the active installation binding.
+  static Future<void> clearDeviceAlerts() async {
     pendingTap = null;
-    _active = false;
-    _generation++;
-    _started = false;
     await EmployeeNativeAlerts.instance.signOut();
-    await _registration;
-    if (enableFirebasePush && Platform.isAndroid && api.token != null) {
+    if (enableFirebasePush && Platform.isAndroid) {
       try {
-        await api.call('DELETE', 'devices/current');
-      } catch (_) {}
-      if (Firebase.apps.isNotEmpty) {
-        try {
-          await FirebaseMessaging.instance.deleteToken();
-        } catch (_) {}
+        if (Firebase.apps.isEmpty) await Firebase.initializeApp();
+        final messaging = FirebaseMessaging.instance;
+        await messaging
+            .setAutoInitEnabled(false)
+            .timeout(const Duration(seconds: 5));
+        await messaging.deleteToken().timeout(const Duration(seconds: 5));
+        // Discard an old provider launch hint before a new account signs in.
+        await messaging.getInitialMessage().timeout(const Duration(seconds: 3));
+      } catch (_) {
+        // Server revocation already blocked future authorized FCM sends.
       }
     }
+    // Also clear any delivered item that arrived during the cleanup.
+    await EmployeeNativeAlerts.instance.signOut();
   }
 
   void dispose() {
