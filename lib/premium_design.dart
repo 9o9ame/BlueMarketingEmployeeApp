@@ -15,6 +15,7 @@ import 'employee_tasks.dart';
 import 'employee_attendance.dart';
 import 'employee_inbox_sync.dart';
 import 'employee_alerts.dart';
+import 'employee_launcher_branding.dart';
 import 'employee_notification_glass.dart';
 import 'crm_screens.dart';
 
@@ -32,7 +33,26 @@ class BmLogo extends StatelessWidget {
   const BmLogo({super.key, this.size = 48});
   final double size;
   @override
-  Widget build(BuildContext context) => SizedBox(
+  Widget build(BuildContext context) {
+    final uploaded = EmployeeBrandingMedia.logoOf(context);
+    if (uploaded != null) {
+      return SizedBox.square(
+        dimension: size,
+        child: ClipRRect(
+          borderRadius: BorderRadius.circular(size * .15),
+          child: Image.memory(
+            uploaded,
+            fit: BoxFit.contain,
+            gaplessPlayback: true,
+            errorBuilder: (_, _, _) => _bundled(),
+          ),
+        ),
+      );
+    }
+    return _bundled();
+  }
+
+  Widget _bundled() => SizedBox(
     height: size,
     width: size,
     child: EmployeeGlassLens(
@@ -255,6 +275,7 @@ class BmDashboard extends StatefulWidget {
     required this.onModule,
     required this.onProject,
     required this.onLogout,
+    this.onLock,
     required this.biometricsEnabled,
     required this.onBiometricsChanged,
     this.onProfileChanged,
@@ -269,6 +290,7 @@ class BmDashboard extends StatefulWidget {
   final ValueChanged<ModuleLink> onModule;
   final ValueChanged<int?> onProject;
   final Future<void> Function() onLogout;
+  final VoidCallback? onLock;
   final bool biometricsEnabled;
   final Future<void> Function(bool) onBiometricsChanged;
 
@@ -474,6 +496,8 @@ class _BmDashboardState extends State<BmDashboard> with WidgetsBindingObserver {
         ),
       ),
       tile(Icons.settings_outlined, 'Settings', settings),
+      if (!loggingOut && widget.onLock != null)
+        tile(Icons.lock_outline, 'Lock app', widget.onLock!),
       if (!loggingOut) tile(Icons.logout, 'Logout', logout, color: Colors.red),
     ];
     return Semantics(
@@ -512,20 +536,28 @@ class _BmDashboardState extends State<BmDashboard> with WidgetsBindingObserver {
                         ),
                       ),
                       const SizedBox(height: 4),
-                      const FittedBox(
-                        fit: BoxFit.scaleDown,
-                        alignment: Alignment.centerLeft,
-                        child: Text(
-                          employeeBrand,
-                          key: ValueKey('drawer-app-name'),
-                          maxLines: 1,
-                          softWrap: false,
-                          style: TextStyle(
-                            color: BmColors.muted,
-                            fontSize: 14,
-                            fontWeight: FontWeight.w600,
+                      const Row(
+                        children: [
+                          BmLogo(size: 16),
+                          SizedBox(width: 4),
+                          Expanded(
+                            child: FittedBox(
+                              fit: BoxFit.scaleDown,
+                              alignment: Alignment.centerLeft,
+                              child: Text(
+                                employeeBrand,
+                                key: ValueKey('drawer-app-name'),
+                                maxLines: 1,
+                                softWrap: false,
+                                style: TextStyle(
+                                  color: BmColors.muted,
+                                  fontSize: 14,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                            ),
                           ),
-                        ),
+                        ],
                       ),
                     ],
                   ),
@@ -854,6 +886,7 @@ class _BmDashboardState extends State<BmDashboard> with WidgetsBindingObserver {
         onProfileChanged: widget.onProfileChanged,
         onPasswordChanged: widget.onPasswordChanged,
         onSignOut: logout,
+        onLock: widget.onLock,
         projectName: listOf(widget.profile['projects'])
             .map(objectOf)
             .where((p) => numberOf(p['id']) == widget.projectId)
@@ -866,7 +899,7 @@ class _BmDashboardState extends State<BmDashboard> with WidgetsBindingObserver {
     if (loggingOut ||
         !await EmployeeFeedback.confirm(
           context,
-          'Sign out of Smart Developer ERP?',
+          'Sign out completely and stop notifications on this device?',
         ) ||
         !mounted)
       return;
@@ -1543,6 +1576,7 @@ class BmSettings extends StatefulWidget {
     required this.onChanged,
     this.profile = const {},
     this.onSignOut,
+    this.onLock,
     this.projectName,
     this.api,
     this.onProfileChanged,
@@ -1552,7 +1586,7 @@ class BmSettings extends StatefulWidget {
   final ProfileSave? onProfileChanged;
   final PasswordSave? onPasswordChanged;
   final Map<String, dynamic> profile;
-  final VoidCallback? onSignOut;
+  final VoidCallback? onSignOut, onLock;
   final String? projectName;
   final bool enabled;
   final Future<void> Function(bool) onChanged;
@@ -1666,7 +1700,9 @@ class _BmSettingsState extends State<BmSettings> {
                 'Edit my profile',
                 style: TextStyle(fontWeight: FontWeight.w900),
               ),
-              subtitle: const Text('Update name and profile photo'),
+              subtitle: const Text(
+                'Update name, gender, phone and profile photo',
+              ),
               trailing: const Icon(Icons.chevron_right),
               onTap: editProfile,
             ),
@@ -1714,8 +1750,8 @@ class _BmSettingsState extends State<BmSettings> {
               style: TextStyle(fontWeight: FontWeight.bold),
             ),
             subtitle: const Text(
-              'Use fingerprint or face to sign in again after logout. '
-              'Closing the app keeps you signed in.',
+              'Unlock after closing or locking the app. '
+              'Notifications stay active until complete sign-out.',
             ),
             value: enabled,
             onChanged: busy ? null : update,
@@ -1784,6 +1820,23 @@ class _BmSettingsState extends State<BmSettings> {
             ),
           ),
         ),
+        if (widget.onLock != null) ...[
+          const SizedBox(height: 10),
+          BmSoftCard(
+            padding: EdgeInsets.zero,
+            child: ListTile(
+              leading: const Icon(Icons.lock_outline, color: BmColors.blue),
+              title: const Text(
+                'Lock app',
+                style: TextStyle(fontWeight: FontWeight.w900),
+              ),
+              subtitle: const Text(
+                'Require sign-in again, keep notifications active',
+              ),
+              onTap: widget.onLock,
+            ),
+          ),
+        ],
         if (widget.onSignOut != null) ...[
           const SizedBox(height: 18),
           EmployeeGlassPanel(

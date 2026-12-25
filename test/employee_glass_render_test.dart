@@ -10,8 +10,15 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:bluemarketing_employee/live_employee_app.dart';
+import 'package:bluemarketing_employee/biometric_unlock.dart';
+import 'package:bluemarketing_employee/remembered_accounts.dart';
 import 'package:bluemarketing_employee/employee_glass.dart';
 import 'package:bluemarketing_employee/employee_motion.dart';
+
+class RenderBiometrics extends BiometricUnlock {
+  @override
+  Future<bool> verify() async => true;
+}
 
 void main() {
   testWidgets('real app glass dashboard, drawer and task page fit portrait', (
@@ -46,6 +53,9 @@ void main() {
     FlutterSecureStorage.setMockInitialValues({
       tokenKey: 'fixture-token',
       tokenHostKey: host,
+      rememberedEmailKey: 'ahmed@example.test',
+      biometricFlagKey: '1',
+      RememberedAccounts.credentialKey('ahmed@example.test'): 'test-pass',
     });
     final date = DateTime.now().toUtc();
     final task = {
@@ -149,10 +159,15 @@ void main() {
     await tester.pumpWidget(
       RepaintBoundary(
         key: boundary,
-        child: BlueMarketingLiveApp(apiClient: api),
+        child: BlueMarketingLiveApp(
+          apiClient: api,
+          biometricUnlock: RenderBiometrics(),
+        ),
       ),
     );
     await tester.pump(const Duration(seconds: 3));
+    await tester.pumpAndSettle();
+    tester.widget<LoginScreen>(find.byType(LoginScreen)).onFingerprint!();
     await tester.pumpAndSettle();
     expect(find.text('Welcome, Ahmed Khan'), findsOneWidget);
     expect(find.byType(EmployeeGlassPanel), findsWidgets);

@@ -20,6 +20,7 @@ import 'employee_glass.dart';
 import 'employee_task_clock.dart';
 import 'employee_scope.dart';
 import 'employee_profile.dart';
+import 'employee_session_guard.dart';
 
 import 'package:flutter/services.dart';
 
@@ -115,7 +116,7 @@ class ApiClient {
         await for (final part in response.stream.timeout(
           const Duration(seconds: 15),
         )) {
-          if (bytes.length + part.length > 2 * 1024 * 1024) return null;
+          if (bytes.length + part.length > 5 * 1024 * 1024) return null;
           bytes.add(part);
         }
         if (token != session || sessionClosing || version != _avatarRevision)
@@ -131,8 +132,10 @@ class ApiClient {
   Future<Map<String, dynamic>> updateOwnProfile(
     String name,
     Uint8List? photo,
-    String? filename,
-  ) async {
+    String? filename, {
+    String? gender,
+    String? phoneNumber,
+  }) async {
     final uri = Uri.parse(
       '${host.replaceFirst(RegExp(r'/$'), '')}/api/v1/mobile/profile',
     );
@@ -144,6 +147,8 @@ class ApiClient {
       ..headers['Accept'] = 'application/json'
       ..headers['Authorization'] = 'Bearer $session';
     request.fields['name'] = name;
+    if (gender != null) request.fields['gender'] = gender;
+    if (phoneNumber != null) request.fields['phone_number'] = phoneNumber;
     if (photo != null && filename != null)
       request.files.add(
         http.MultipartFile.fromBytes('avatar', photo, filename: filename),
@@ -167,6 +172,7 @@ class ApiClient {
           'token': deviceToken,
           'platform': 'android',
           'notification_channel_version': 2,
+          'sound_channels': EmployeeNativeAlerts.instance.soundChannels.value,
         },
       );
     });
@@ -372,7 +378,12 @@ class _BlueMarketingLiveAppState extends State<BlueMarketingLiveApp>
     with WidgetsBindingObserver {
   late final ApiClient api = widget.apiClient ?? ApiClient(apiHost);
   FlutterSecureStorage get storage => widget.storage;
-  final navigatorKey = GlobalKey<NavigatorState>();
+  GlobalKey<NavigatorState> navigatorKey = GlobalKey<NavigatorState>();
+  String? _lockedToken;
+  final _lockedPush = EmployeeLockedPushBridge();
+  bool _privacyCovered = false, _coldLaunch = true, _backgrounded = false;
+  bool get _locked => _lockedToken != null;
+
   Map<String, dynamic>? profile;
   String? error;
   int? projectId;
@@ -404,9 +415,54 @@ class _BlueMarketingLiveAppState extends State<BlueMarketingLiveApp>
     }
     _biometricPromptInProgress = true;
     try {
-      return await biometric.verify();
+      return await EmployeeSystemDialogGuard.run(biometric.verify);
     } finally {
       _biometricPromptInProgress = false;
+    }
+  }
+
+  void _lockWorkspace() {
+    if (!mounted || api.token == null || api.sessionClosing || profile == null)
+      return;
+    final session = api.token!;
+    setState(() {
+      _lockedToken = session;
+      api.token = null;
+      api.invalidateAvatar();
+      profile = null;
+      projectId = null;
+      projectChosen = false;
+      _restoreFailed = false;
+      loading = false;
+      error = null;
+      // Recreate the route stack rather than leaving a sensitive dialog,
+      // settings screen or task detail behind the locked login.
+      navigatorKey = GlobalKey<NavigatorState>();
+      _coldLaunch = false;
+    });
+    EmployeeNativeAlerts.instance.pause(session);
+    unawaited(_lockedPush.start(session));
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    switch (state) {
+      case AppLifecycleState.inactive:
+        if (mounted) setState(() => _privacyCovered = true);
+        break;
+      case AppLifecycleState.hidden:
+      case AppLifecycleState.paused:
+      case AppLifecycleState.detached:
+        _backgrounded = true;
+        if (mounted) setState(() => _privacyCovered = true);
+        if (!EmployeeSystemDialogGuard.active && !_biometricPromptInProgress) {
+          _lockWorkspace();
+        }
+        break;
+      case AppLifecycleState.resumed:
+        _backgrounded = false;
+        if (mounted) setState(() => _privacyCovered = false);
+        break;
     }
   }
 
@@ -460,13 +516,21 @@ class _BlueMarketingLiveAppState extends State<BlueMarketingLiveApp>
 
   Future<Map<String, dynamic>> saveOwnProfile(
     String name,
+    String gender,
+    String phoneNumber,
     Uint8List? photo,
     String? filename,
   ) async {
     final session = api.token;
     if (session == null || api.sessionClosing || profile == null)
       throw const FormatException('Sign in to update your profile.');
-    final response = await api.updateOwnProfile(name.trim(), photo, filename);
+    final response = await api.updateOwnProfile(
+      name.trim(),
+      photo,
+      filename,
+      gender: gender,
+      phoneNumber: phoneNumber,
+    );
     if (!mounted || session != api.token || api.sessionClosing)
       throw const FormatException('Session changed. Sign in and retry.');
     final updated = objectOf(objectOf(response['data'])['user']);
@@ -555,6 +619,8 @@ class _BlueMarketingLiveAppState extends State<BlueMarketingLiveApp>
     // Token removal precedes plugin/network work so a crash cannot restore an
     // explicitly revoked or invalid session.
     api.token = null;
+    _lockedToken = null;
+    _lockedPush.stop();
     api.invalidateAvatar();
     profile = null;
     projectId = null;
@@ -597,6 +663,66 @@ class _BlueMarketingLiveAppState extends State<BlueMarketingLiveApp>
     await storage.write(key: tokenKey, value: token);
     api.invalidateAvatar();
     api.token = token;
+    _lockedToken = null;
+    _lockedPush.stop();
+  }
+
+  /// Revoke a locked old bearer only after a fresh credential login succeeded,
+  /// and before replacing it in secure storage. A failed revoke keeps the
+  /// workspace locked so another account cannot receive old push items.
+  Future<void> _replaceLockedToken(
+    String fresh, {
+    required bool sameAccount,
+  }) async {
+    final old = _lockedToken;
+    final remoteTap = EmployeePushBridge.pendingTap;
+    final localTap = old == null
+        ? null
+        : EmployeeNativeAlerts.instance.pendingWhileLocked(old);
+    if (old != null && old != fresh) {
+      api.token = old;
+      api.sessionClosing = true;
+      try {
+        await api.waitForDeviceRegistration();
+        try {
+          await api.call('POST', 'auth/logout');
+        } on ApiRequestException catch (e) {
+          if (e.statusCode != 401 && e.statusCode != 403) rethrow;
+        }
+        // Clear old inbox taps and registration before allowing another user
+        // to bind FCM. A same-account biometric unlock does not use this path.
+        await EmployeePushBridge.clearDeviceAlerts();
+      } catch (_) {
+        // Best effort revoke the just-issued unused token. Do not expose
+        // workspace data or replace the saved locked session on failure.
+        api.token = fresh;
+        try {
+          await api.call('POST', 'auth/logout');
+        } catch (_) {}
+        rethrow;
+      } finally {
+        api.token = null;
+        api.sessionClosing = false;
+      }
+    }
+    await _persistToken(fresh);
+    // Preserve the tapped opaque hint only when credentials authenticated the
+    // same remembered account. The new bearer still verifies the inbox row.
+    if (sameAccount && old != null) {
+      if (remoteTap != null && remoteTap.token == old) {
+        EmployeePushBridge.pendingTap = (
+          id: remoteTap.id,
+          project: remoteTap.project,
+          token: fresh,
+        );
+      } else if (localTap != null) {
+        EmployeePushBridge.pendingTap = (
+          id: localTap.id,
+          project: localTap.project,
+          token: fresh,
+        );
+      }
+    }
   }
 
   Future<void> _loginFromVault(String email) async {
@@ -617,7 +743,7 @@ class _BlueMarketingLiveAppState extends State<BlueMarketingLiveApp>
     if (token == null || token.isEmpty) {
       throw const FormatException('Login token missing.');
     }
-    await _persistToken(token);
+    await _replaceLockedToken(token, sameAccount: email == rememberedEmail);
     rememberedEmail = email;
     await storage.write(key: rememberedEmailKey, value: email);
     await accountVault.recordLogin(email);
@@ -644,22 +770,21 @@ class _BlueMarketingLiveAppState extends State<BlueMarketingLiveApp>
           biometricsEnabled &&
           rememberedEmail != null &&
           await accountVault.hasPassword(rememberedEmail!);
-      api.token = await storage.read(key: tokenKey);
+      final stored = await storage.read(key: tokenKey);
       final savedHost = await storage.read(key: tokenHostKey);
-      if (api.token != null && savedHost != null && savedHost != api.host) {
+      if (stored != null && savedHost != null && savedHost != api.host) {
         await _clearLocalSession();
         return;
       }
-      if (api.token != null) {
-        // Closing or reopening is NOT logging out. Validate the encrypted
-        // bearer token with the server without a password/fingerprint prompt.
-        await _fetchCurrentUser();
-        await storage.write(key: tokenHostKey, value: api.host);
+      _lockedToken = stored;
+      api.token = null;
+      // A cold-open starts at the secure login/biometric unlock screen. No
+      // authenticated data is fetched until the employee authenticates.
+      if (stored == null) {
+        await EmployeePushBridge.clearDeviceAlerts();
+      } else {
+        unawaited(_lockedPush.start(stored));
       }
-      // No token: show the login screen. Even with remembered biometric
-      // credentials, only an explicit fingerprint action starts a new login.
-      // Finish any device cleanup interrupted by process termination.
-      if (api.token == null) await EmployeePushBridge.clearDeviceAlerts();
     } on ApiRequestException catch (problem) {
       if (problem.statusCode == 401 || problem.statusCode == 403) {
         await _invalidateExpiredToken();
@@ -702,17 +827,28 @@ class _BlueMarketingLiveAppState extends State<BlueMarketingLiveApp>
     try {
       if (!await _verifyOnDevice()) {
         error = 'Fingerprint verification was cancelled or failed.';
-      } else if (chosenEmail == null &&
-          api.token != null &&
-          email.toLowerCase() == rememberedEmail?.toLowerCase()) {
+      } else if (_lockedToken != null &&
+          (chosenEmail == null ||
+              email.toLowerCase() == rememberedEmail?.toLowerCase())) {
+        final locked = _lockedToken!;
+        api.token = locked;
         try {
           await _fetchCurrentUser();
+          await storage.write(key: tokenHostKey, value: api.host);
+          _lockedToken = null;
+          _lockedPush.stop();
         } on ApiRequestException catch (problem) {
-          if (problem.statusCode != 401) {
-            rethrow;
-          }
-          await _invalidateExpiredToken();
+          api.token = null;
+          profile = null;
+          if (problem.statusCode != 401 && problem.statusCode != 403) rethrow;
+          // A revoked session cannot be resumed; an opt-in fingerprint can
+          // perform a real sign-in using its previously protected credential.
+          await _clearLocalSession();
           await _loginFromVault(email);
+        } catch (_) {
+          api.token = null;
+          profile = null;
+          rethrow;
         }
       } else {
         await _loginFromVault(email);
@@ -724,6 +860,8 @@ class _BlueMarketingLiveAppState extends State<BlueMarketingLiveApp>
     } finally {
       if (mounted) {
         setState(() => loading = false);
+        if (_backgrounded && !EmployeeSystemDialogGuard.active)
+          _lockWorkspace();
       }
     }
   }
@@ -736,7 +874,7 @@ class _BlueMarketingLiveAppState extends State<BlueMarketingLiveApp>
       await retryBiometric(email);
     } else if (mounted) {
       setState(() {
-        rememberedEmail = email;
+        if (!_locked) rememberedEmail = email;
         error = 'Account selected. Use its password or Android Autofill to sign in.';
       });
     }
@@ -760,7 +898,13 @@ class _BlueMarketingLiveAppState extends State<BlueMarketingLiveApp>
       if (token == null || token.isEmpty) {
         throw const FormatException('Login token missing.');
       }
-      await _persistToken(token);
+      final restoreProject = _locked && cleanEmail == rememberedEmail
+          ? int.tryParse(await storage.read(key: rememberedProjectKey) ?? '')
+          : null;
+      await _replaceLockedToken(
+        token,
+        sameAccount: cleanEmail == rememberedEmail,
+      );
       await storage.write(key: rememberedEmailKey, value: cleanEmail);
       rememberedEmail = cleanEmail;
       try {
@@ -772,12 +916,14 @@ class _BlueMarketingLiveAppState extends State<BlueMarketingLiveApp>
       biometricsEnabled =
           (await storage.read(key: biometricFlagKey)) == '1' &&
           await accountVault.hasPassword(cleanEmail);
-      setProfile(data);
+      setProfile(data, restoredProject: restoreProject);
     } catch (problem) {
       signInFailure = problem;
     } finally {
       if (mounted) {
         setState(() => loading = false);
+        if (_backgrounded && !EmployeeSystemDialogGuard.active)
+          _lockWorkspace();
         if (signInFailure != null)
           WidgetsBinding.instance.addPostFrameCallback((_) {
             final ctx = navigatorKey.currentContext;
@@ -821,6 +967,8 @@ class _BlueMarketingLiveAppState extends State<BlueMarketingLiveApp>
   Future<void> logout() async {
     if (api.sessionClosing) return;
     api.sessionClosing = true;
+    final wasLocked = _locked;
+    if (wasLocked) api.token = _lockedToken;
     setState(() => loading = true);
     Object? failure;
     try {
@@ -843,6 +991,7 @@ class _BlueMarketingLiveAppState extends State<BlueMarketingLiveApp>
       failure = problem;
     } finally {
       api.sessionClosing = false;
+      if (wasLocked && _locked) api.token = null;
       if (mounted) {
         setState(() => loading = false);
         if (failure != null) {
@@ -863,6 +1012,7 @@ class _BlueMarketingLiveAppState extends State<BlueMarketingLiveApp>
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     api.onUnauthorized = null;
+    _lockedPush.stop();
     api.close();
     super.dispose();
   }
@@ -874,7 +1024,21 @@ class _BlueMarketingLiveAppState extends State<BlueMarketingLiveApp>
     debugShowCheckedModeBanner: false,
     builder: (context, child) => Stack(
       fit: StackFit.expand,
-      children: [const EmployeeGlassBackdrop(), if (child != null) child],
+      children: [
+        const EmployeeGlassBackdrop(),
+        if (child != null)
+          ExcludeSemantics(
+            excluding: _privacyCovered,
+            child: IgnorePointer(ignoring: _privacyCovered, child: child),
+          ),
+        if (_privacyCovered)
+          const Positioned.fill(
+            child: ColoredBox(
+              color: Color(0xFF0A234E),
+              child: Center(child: BmLogo(size: 82)),
+            ),
+          ),
+      ],
     ),
     theme: ThemeData(
       useMaterial3: true,
@@ -1029,70 +1193,72 @@ class _BlueMarketingLiveAppState extends State<BlueMarketingLiveApp>
         ),
       ),
     ),
-    home: EmployeeStartupGate(
-      logo: const BmLogo(size: 82),
-      child: loading
-          ? const Scaffold(body: Center(child: EmployeeMotionLoader()))
-          : _restoreFailed
-          ? Scaffold(
-              body: Center(
-                child: Padding(
-                  padding: const EdgeInsets.all(24),
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      const BmLogo(size: 64),
-                      const SizedBox(height: 18),
-                      Text(
-                        error ?? 'Unable to reconnect.',
-                        textAlign: TextAlign.center,
-                      ),
-                      const SizedBox(height: 16),
-                      FilledButton(
-                        onPressed: restore,
-                        child: const Text('Retry connection'),
-                      ),
-                      TextButton(
-                        onPressed: logout,
-                        child: const Text('Sign out'),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-            )
-          : profile == null
-          ? LoginScreen(
-              onLogin: login,
-              error: error,
-              onLoginRemembered: loginRemembered,
-              savedAccounts: savedAccounts,
-              onSavedAccount: selectSavedAccount,
-              rememberedEmail: rememberedEmail,
-              showFingerprint: biometricsEnabled,
-              onFingerprint: () => retryBiometric(),
-            )
-          : !projectChosen
-          ? ProjectSelectionScreen(
-              profile: profile!,
-              onSelect: chooseProject,
-              onLogout: logout,
-            )
-          : HomeScreen(
-              api: api,
-              profile: profile!,
-              projectId: projectId,
-              onProject: (value) {
-                if (value != null) unawaited(chooseProject(value));
-              },
-              onLogout: logout,
-              biometricsEnabled: biometricsEnabled,
-              onBiometricsChanged: configureBiometrics,
-              onProfileChanged: saveOwnProfile,
-              onPasswordChanged: changeOwnPassword,
-            ),
-    ),
+    home: _coldLaunch
+        ? EmployeeStartupGate(logo: const BmLogo(size: 82), child: _workspace())
+        : _workspace(),
   );
+
+  Widget _workspace() => loading
+      ? const Scaffold(body: Center(child: EmployeeMotionLoader()))
+      : _restoreFailed
+      ? Scaffold(
+          body: Center(
+            child: Padding(
+              padding: const EdgeInsets.all(24),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  const BmLogo(size: 64),
+                  const SizedBox(height: 18),
+                  Text(
+                    error ?? 'Unable to reconnect.',
+                    textAlign: TextAlign.center,
+                  ),
+                  const SizedBox(height: 16),
+                  FilledButton(
+                    onPressed: restore,
+                    child: const Text('Retry connection'),
+                  ),
+                  TextButton(onPressed: logout, child: const Text('Sign out')),
+                ],
+              ),
+            ),
+          ),
+        )
+      : profile == null
+      ? LoginScreen(
+          onLogin: login,
+          error: error,
+          onLoginRemembered: loginRemembered,
+          savedAccounts: savedAccounts,
+          onSavedAccount: selectSavedAccount,
+          rememberedEmail: rememberedEmail,
+          showFingerprint: biometricsEnabled,
+          onFingerprint: () => retryBiometric(),
+          locked: _locked,
+          onFullLogout: _locked ? logout : null,
+        )
+      : !projectChosen
+      ? ProjectSelectionScreen(
+          profile: profile!,
+          onSelect: chooseProject,
+          onLogout: logout,
+          onLock: _lockWorkspace,
+        )
+      : HomeScreen(
+          api: api,
+          profile: profile!,
+          projectId: projectId,
+          onProject: (value) {
+            if (value != null) unawaited(chooseProject(value));
+          },
+          onLogout: logout,
+          onLock: _lockWorkspace,
+          biometricsEnabled: biometricsEnabled,
+          onBiometricsChanged: configureBiometrics,
+          onProfileChanged: saveOwnProfile,
+          onPasswordChanged: changeOwnPassword,
+        );
 }
 
 class LoginScreen extends StatefulWidget {
@@ -1106,12 +1272,16 @@ class LoginScreen extends StatefulWidget {
     this.savedAccounts = const [],
     this.onSavedAccount,
     this.onLoginRemembered,
+    this.locked = false,
+    this.onFullLogout,
   });
   final Future<void> Function(String, String) onLogin;
   final Future<void> Function(String, String, bool)? onLoginRemembered;
   final Future<void> Function(String)? onSavedAccount;
   final List<String> savedAccounts;
   final String? error;
+  final bool locked;
+  final Future<void> Function()? onFullLogout;
   final String? rememberedEmail;
   final bool showFingerprint;
   final VoidCallback? onFingerprint;
@@ -1238,16 +1408,20 @@ class _LoginScreenState extends State<LoginScreen> {
                             child: Column(
                               crossAxisAlignment: CrossAxisAlignment.stretch,
                               children: [
-                                const Text(
-                                  'Welcome back',
-                                  style: TextStyle(
+                                Text(
+                                  widget.locked
+                                      ? 'Workspace locked'
+                                      : 'Welcome back',
+                                  style: const TextStyle(
                                     fontSize: 22,
                                     fontWeight: FontWeight.w900,
                                     color: BmColors.navy,
                                   ),
                                 ),
-                                const Text(
-                                  'Access your tasks, leads, projects and employee tools.',
+                                Text(
+                                  widget.locked
+                                      ? 'Unlock with your fingerprint or work password. Your recent notifications stay active.'
+                                      : 'Access your tasks, leads, projects and employee tools.',
                                 ),
                                 const SizedBox(height: 16),
                                 TextFormField(
@@ -1348,7 +1522,9 @@ class _LoginScreenState extends State<LoginScreen> {
                                 ),
                                 const SizedBox(height: 12),
                                 BmPrimaryButton(
-                                  label: 'Secure sign in',
+                                  label: widget.locked
+                                      ? 'Unlock workspace'
+                                      : 'Secure sign in',
                                   onPressed: !apiHost.startsWith('https://')
                                       ? null
                                       : () async {
@@ -1383,12 +1559,21 @@ class _LoginScreenState extends State<LoginScreen> {
                                       Icons.fingerprint_rounded,
                                       size: 26,
                                     ),
-                                    label: const Text(
-                                      'Sign in with fingerprint / face',
+                                    label: Text(
+                                      widget.locked
+                                          ? 'Unlock with fingerprint / face'
+                                          : 'Sign in with fingerprint / face',
                                     ),
                                     onPressed: widget.onFingerprint,
                                   ),
                                 ],
+                                if (widget.onFullLogout != null)
+                                  TextButton(
+                                    onPressed: widget.onFullLogout,
+                                    child: const Text(
+                                      'Sign out completely (stop notifications)',
+                                    ),
+                                  ),
                                 const SizedBox(height: 13),
                                 const Text(
                                   'Recent emails are remembered. Passwords are saved '
@@ -1422,10 +1607,12 @@ class ProjectSelectionScreen extends StatefulWidget {
     required this.profile,
     required this.onSelect,
     required this.onLogout,
+    this.onLock,
   });
   final Map<String, dynamic> profile;
   final Future<void> Function(int) onSelect;
   final VoidCallback onLogout;
+  final VoidCallback? onLock;
 
   @override
   State<ProjectSelectionScreen> createState() => _ProjectSelectionScreenState();
@@ -1448,6 +1635,12 @@ class _ProjectSelectionScreenState extends State<ProjectSelectionScreen> {
       appBar: AppBar(
         title: const Text('Select a project'),
         actions: [
+          if (widget.onLock != null)
+            IconButton(
+              tooltip: 'Lock app',
+              icon: const Icon(Icons.lock_outline),
+              onPressed: widget.onLock,
+            ),
           IconButton(
             tooltip: 'Logout',
             onPressed: widget.onLogout,
@@ -1566,6 +1759,7 @@ class HomeScreen extends StatelessWidget {
     required this.projectId,
     required this.onProject,
     required this.onLogout,
+    this.onLock,
     required this.biometricsEnabled,
     required this.onBiometricsChanged,
     this.onProfileChanged,
@@ -1578,6 +1772,7 @@ class HomeScreen extends StatelessWidget {
   final int? projectId;
   final ValueChanged<int?> onProject;
   final Future<void> Function() onLogout;
+  final VoidCallback? onLock;
   final bool biometricsEnabled;
   final Future<void> Function(bool) onBiometricsChanged;
 
@@ -1738,6 +1933,7 @@ class HomeScreen extends StatelessWidget {
       onPasswordChanged: onPasswordChanged,
       onProject: onProject,
       onLogout: onLogout,
+      onLock: onLock,
       onModule: (module) => open(
         context,
         module.title,

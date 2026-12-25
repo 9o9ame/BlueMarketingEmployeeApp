@@ -146,6 +146,17 @@ foreach($entry in $launcherAliases.GetEnumerator()){
     [void]$alias.AppendChild($filter)
     [void]$android.AppendChild($alias)
 }
+# Stable public read-only URIs for non-sensitive admin-published audio.
+# The provider accepts only immutable digest tone paths, never other app data.
+$providerName='.EmployeeBrandingToneProvider'
+$provider=@($android.provider | Where-Object { $null -ne $_ -and $_.GetAttribute('name',$ns) -eq $providerName }) | Select-Object -First 1
+if($null -eq $provider){$provider=$xml.CreateElement('provider');[void]$android.AppendChild($provider)}
+[void]$provider.SetAttribute('name',$ns,$providerName)
+[void]$provider.SetAttribute('authorities',$ns,'${applicationId}.sde-branding')
+[void]$provider.SetAttribute('exported',$ns,'true')
+[void]$provider.SetAttribute('grantUriPermissions',$ns,'false')
+# Disable Android cross-application synchronization of this provider.
+[void]$provider.SetAttribute('syncable',$ns,'false')
 # Add a method channel without overwriting an existing custom activity class.
 $kotlinDir=Join-Path $root 'android\app\src\main\kotlin\com\bluemarketing\bluemarketing_employee'
 $activityPath=Join-Path $kotlinDir 'MainActivity.kt'

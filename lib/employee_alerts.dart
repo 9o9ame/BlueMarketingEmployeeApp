@@ -1,8 +1,10 @@
 import 'dart:convert';
 import 'dart:io';
-import 'dart:typed_data';
 
 import 'package:flutter/services.dart';
+import 'package:flutter/foundation.dart';
+
+import 'employee_session_guard.dart';
 
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 
@@ -208,7 +210,21 @@ class EmployeeNativeAlerts {
       FlutterLocalNotificationsPlugin();
   final EmployeeAlertLedger ledger = EmployeeAlertLedger();
   Map<String, String> _toneUris = const {};
+  Map<String, String> _customUris = const {};
+  final soundChannels = ValueNotifier<Map<String, String>>(const {});
+
+  void setCustomTones(Map<String, String> channels, Map<String, String> uris) {
+    _customUris = Map.unmodifiable(uris);
+    if (!mapEquals(soundChannels.value, channels)) {
+      soundChannels.value = Map.unmodifiable(channels);
+    }
+  }
+
+  String _channelFor(EmployeeAlertPriority p) =>
+      soundChannels.value[p.name] ?? p.channel;
   UriAndroidNotificationSound _soundFor(EmployeeAlertPriority p) {
+    final custom = _customUris[p.name];
+    if (custom != null) return UriAndroidNotificationSound(custom);
     final candidate = _toneUris[p.name];
     final uri =
         candidate != null &&
@@ -220,7 +236,7 @@ class EmployeeNativeAlerts {
   }
 
   Future<bool>? _initializing;
-  bool _permissionRequested = false, _active = false;
+  bool _permissionRequested = false, _active = false, _locked = false;
   String? _session;
   void Function()? _onTap;
   EmployeeAlertHint? _pending;
@@ -276,7 +292,9 @@ class EmployeeNativeAlerts {
             playSound: true,
             // The existing OS-supplied notification tone is used, never a
             // fabricated tone. Android stores user channel overrides.
-            sound: _soundFor(priority),
+            sound: UriAndroidNotificationSound(
+              _toneUris[priority.name] ?? priority.soundUri,
+            ),
             vibrationPattern: priority.vibration,
             enableVibration: true,
             showBadge: true,
@@ -306,7 +324,10 @@ class EmployeeNativeAlerts {
       }
       if (!_permissionRequested) {
         _permissionRequested = true;
-        return await android.requestNotificationsPermission() == true;
+        return await EmployeeSystemDialogGuard.run(
+              android.requestNotificationsPermission,
+            ) ==
+            true;
       }
     } catch (_) {}
     return false;
@@ -319,8 +340,25 @@ class EmployeeNativeAlerts {
     }
     _session = session;
     _active = true;
+    _locked = false;
     _onTap = onTap;
   }
+
+  /// A locked authenticated device may receive an already authorized Firebase
+  /// display message, but it cannot resolve the inbox row until UI unlock.
+  void holdLockedSession(String session) {
+    if (_session != null && _session != session) {
+      _pending = null;
+      ledger.clear();
+    }
+    _session = session;
+    _active = false;
+    _locked = true;
+    _onTap = null;
+  }
+
+  EmployeeAlertHint? pendingWhileLocked(String session) =>
+      _locked && _session == session ? _pending : null;
 
   void pause(String? session) {
     if (_session != session) return;
@@ -360,9 +398,21 @@ class EmployeeNativeAlerts {
     } catch (_) {}
   }
 
-  Future<void> show(String session, EmployeeAlertHint hint, int count) async {
-    if (!_active || session != _session || !await initialize()) return;
-    if (!_active || session != _session) return;
+  Future<void> show(String session, EmployeeAlertHint hint, int count) =>
+      _show(session, hint, count, locked: false);
+
+  Future<void> showLocked(String session, EmployeeAlertHint hint) =>
+      _show(session, hint, 1, locked: true);
+
+  Future<void> _show(
+    String session,
+    EmployeeAlertHint hint,
+    int count, {
+    required bool locked,
+  }) async {
+    bool valid() => session == _session && (locked ? _locked : _active);
+    if (!valid() || !await initialize()) return;
+    if (!valid()) return;
     var id = hint.notificationId;
     try {
       final active = await _plugin.getActiveNotifications();
@@ -372,7 +422,7 @@ class EmployeeNativeAlerts {
         id = id == 0x7fffffff ? 1 : id + 1;
       }
     } catch (_) {}
-    if (!_active || session != _session) return;
+    if (!valid()) return;
     try {
       await _plugin.show(
         id: id,
@@ -380,7 +430,7 @@ class EmployeeNativeAlerts {
         body: hint.trayMessage(count),
         notificationDetails: NotificationDetails(
           android: AndroidNotificationDetails(
-            hint.priority.channel,
+            _channelFor(hint.priority),
             'Smart ERP · ${hint.priority.channelName}',
             channelDescription:
                 '${hint.priority.label} priority employee inbox notifications',
@@ -411,7 +461,7 @@ class EmployeeNativeAlerts {
         ),
         payload: hint.payload,
       );
-      if (!_active || session != _session) {
+      if (!valid()) {
         await _plugin.cancel(id: id, tag: hint.tag);
       }
     } catch (_) {}
@@ -419,6 +469,7 @@ class EmployeeNativeAlerts {
 
   Future<void> signOut() async {
     _active = false;
+    _locked = false;
     _session = null;
     _onTap = null;
     _pending = null;

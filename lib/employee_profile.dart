@@ -4,6 +4,8 @@ import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import 'employee_session_guard.dart';
+import 'employee_profile_crop.dart';
 import 'employee_feedback.dart';
 import 'employee_glass.dart';
 import 'employee_motion.dart';
@@ -12,6 +14,8 @@ import 'premium_design.dart';
 
 typedef ProfileSave = Future<Map<String, dynamic>> Function(
   String name,
+  String gender,
+  String phoneNumber,
   Uint8List? photo,
   String? filename,
 );
@@ -111,28 +115,40 @@ class EmployeeProfileEditScreen extends StatefulWidget {
 }
 
 class _EmployeeProfileEditScreenState extends State<EmployeeProfileEditScreen> {
-  static const limit = 2 * 1024 * 1024;
+  static const limit = employeeProfilePhotoLimit;
   final form = GlobalKey<FormState>();
   late final name = TextEditingController(
     text: widget.profile['name']?.toString() ?? '',
   );
+  late final phone = TextEditingController(
+    text: widget.profile['phone_number']?.toString() ?? '',
+  );
+  late String? gender =
+      const {'male', 'female', 'other'}.contains(widget.profile['gender'])
+      ? widget.profile['gender'] as String
+      : null;
   Uint8List? photo;
   String? filename;
+  bool picking = false;
   bool busy = false;
   int attempt = 0;
   @override
   void dispose() {
     name.dispose();
+    phone.dispose();
     photo = null;
     super.dispose();
   }
 
   Future<void> pickPhoto() async {
-    if (busy) return;
+    if (busy || picking) return;
+    setState(() => picking = true);
     try {
-      final picked = await FilePicker.pickFile(
-        type: FileType.custom,
-        allowedExtensions: ['jpg', 'jpeg', 'png', 'webp'],
+      final picked = await EmployeeSystemDialogGuard.run(
+        () => FilePicker.pickFile(
+          type: FileType.custom,
+          allowedExtensions: ['jpg', 'jpeg', 'png', 'webp'],
+        ),
       );
       if (!mounted || picked == null) return;
       final ext = picked.name.split('.').last.toLowerCase();
@@ -140,30 +156,50 @@ class _EmployeeProfileEditScreenState extends State<EmployeeProfileEditScreen> {
       if (!const ['jpg', 'jpeg', 'png', 'webp'].contains(ext) ||
           size == null ||
           size <= 0 ||
-          size > limit ||
-          picked.path == null)
+          size > employeeProfilePhotoInputLimit ||
+          picked.path == null) {
         throw const FormatException(
-          'Choose a JPG, PNG or WebP image smaller than 2 MB.',
+          'Choose a JPG, PNG or WebP image up to 32 MB to crop and compress.',
         );
+      }
       final file = File(picked.path!);
       final bytes = await file.readAsBytes();
-      if (bytes.isEmpty || bytes.length > limit)
-        throw const FormatException('Unable to read the selected photo.');
-      if (!mounted) return;
-      setState(() {
-        photo = bytes;
-        filename = 'profile.$ext';
-      });
+      final decoded = await decodeEmployeeProfilePhoto(bytes);
+      try {
+        if (!mounted) return;
+        final route = MaterialPageRoute<Uint8List>(
+          builder: (_) => EmployeePhotoCropScreen(image: decoded),
+        );
+        final cropped = await Navigator.push<Uint8List>(context, route);
+        // Let the crop route complete its reverse animation before releasing
+        // the decoded image that its painter still references.
+        await route.completed;
+        if (cropped == null || !mounted) return;
+        if (cropped.isEmpty || cropped.length > limit) {
+          throw const FormatException('Unable to compress the crop to 5 MB.');
+        }
+        setState(() {
+          photo = cropped;
+          filename = 'profile.png';
+        });
+      } finally {
+        decoded.dispose();
+      }
     } catch (e) {
       if (mounted) await EmployeeFeedback.failure(context, e);
+    } finally {
+      if (mounted) setState(() => picking = false);
     }
   }
 
   Future<void> save() async {
-    if (busy) return;
+    if (busy || picking) return;
     if (form.currentState?.validate() != true) {
       setState(() => attempt++);
-      await EmployeeFeedback.failure(context, 'Enter a valid name.');
+      await EmployeeFeedback.failure(
+        context,
+        'Enter your name, gender and valid phone number.',
+      );
       return;
     }
     if (!await EmployeeFeedback.confirm(
@@ -174,7 +210,13 @@ class _EmployeeProfileEditScreenState extends State<EmployeeProfileEditScreen> {
       return;
     setState(() => busy = true);
     try {
-      final updated = await widget.onSave(name.text.trim(), photo, filename);
+      final updated = await widget.onSave(
+        name.text.trim(),
+        gender!,
+        phone.text.trim(),
+        photo,
+        filename,
+      );
       if (!mounted || ModalRoute.of(context)?.isCurrent != true) return;
       EmployeeFeedback.success(context, 'Profile updated');
       Navigator.pop(context, updated);
@@ -203,7 +245,7 @@ class _EmployeeProfileEditScreenState extends State<EmployeeProfileEditScreen> {
               ),
               const SizedBox(height: 10),
               OutlinedButton.icon(
-                onPressed: busy ? null : pickPhoto,
+                onPressed: busy || picking ? null : pickPhoto,
                 icon: const Icon(Icons.add_a_photo_outlined),
                 label: const Text('Choose profile photo'),
               ),
@@ -218,7 +260,7 @@ class _EmployeeProfileEditScreenState extends State<EmployeeProfileEditScreen> {
                   child: const Text('Keep current photo'),
                 ),
               const Text(
-                'JPG, PNG or WebP · maximum 2 MB',
+                'JPG, PNG or WebP · crop and auto-compress to 5 MB',
                 style: TextStyle(color: EmployeeGlass.muted, fontSize: 12),
               ),
             ],
@@ -253,9 +295,50 @@ class _EmployeeProfileEditScreenState extends State<EmployeeProfileEditScreen> {
                       prefixIcon: Icon(Icons.person_outline),
                     ),
                     validator: (v) =>
-                        v == null || v.trim().isEmpty || v.trim().length > 255
+                        v == null ||
+                            v.trim().isEmpty ||
+                            v.trim().length > 255 ||
+                            RegExp(r'[<>\x00-\x1f\x7f]').hasMatch(v)
                         ? 'Enter your full name'
                         : null,
+                  ),
+                  const SizedBox(height: 8),
+                  DropdownButtonFormField<String>(
+                    initialValue: gender,
+                    decoration: const InputDecoration(
+                      labelText: 'Gender',
+                      prefixIcon: Icon(Icons.person_outline),
+                    ),
+                    items: const [
+                      DropdownMenuItem(value: 'male', child: Text('Male')),
+                      DropdownMenuItem(value: 'female', child: Text('Female')),
+                      DropdownMenuItem(value: 'other', child: Text('Other')),
+                    ],
+                    onChanged: busy
+                        ? null
+                        : (value) => setState(() => gender = value),
+                    validator: (value) =>
+                        value == null ? 'Select gender' : null,
+                  ),
+                  const SizedBox(height: 15),
+                  TextFormField(
+                    controller: phone,
+                    enabled: !busy,
+                    keyboardType: TextInputType.phone,
+                    maxLength: 30,
+                    decoration: const InputDecoration(
+                      labelText: 'Phone number',
+                      prefixIcon: Icon(Icons.phone_outlined),
+                    ),
+                    autovalidateMode: AutovalidateMode.onUserInteraction,
+                    validator: (value) {
+                      final text = value?.trim() ?? '';
+                      return text.isEmpty ||
+                              text.length > 30 ||
+                              !RegExp(r'^[0-9+\-() ]+$').hasMatch(text)
+                          ? 'Enter a valid phone number'
+                          : null;
+                    },
                   ),
                   const SizedBox(height: 6),
                   ListTile(
@@ -268,7 +351,7 @@ class _EmployeeProfileEditScreenState extends State<EmployeeProfileEditScreen> {
                     subtitle: const Text('Account email is read only'),
                   ),
                   const SizedBox(height: 12),
-                  if (busy)
+                  if (busy || picking)
                     const Center(child: EmployeeMotionLoader())
                   else
                     BmPrimaryButton(

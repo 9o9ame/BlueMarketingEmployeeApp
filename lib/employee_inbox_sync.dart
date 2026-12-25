@@ -259,6 +259,16 @@ class EmployeePushBridge {
       _active = false,
       _consumedInitial = false;
   Future<void>? _registration;
+  String? _providerToken;
+  bool _listeningTones = false;
+
+  void _tonesChanged() {
+    final token = _providerToken;
+    if (token != null && _valid(_generation)) {
+      unawaited(_register(token, _generation));
+    }
+  }
+
   bool _same(int g) =>
       !_disposed &&
       g == _generation &&
@@ -274,7 +284,10 @@ class EmployeePushBridge {
         api.sessionClosing)
       return;
     _active = true;
-    if (_started && _session == api.token) return;
+    if (_started && _session == api.token) {
+      _tonesChanged();
+      return;
+    }
     final g = ++_generation;
     _session = api.token;
     _started = true;
@@ -289,6 +302,10 @@ class EmployeePushBridge {
         return;
       }
       final m = FirebaseMessaging.instance;
+      if (!_listeningTones) {
+        EmployeeNativeAlerts.instance.soundChannels.addListener(_tonesChanged);
+        _listeningTones = true;
+      }
       await m.setAutoInitEnabled(true);
       if (!_valid(g)) return;
       if (!await EmployeeNativeAlerts.instance.requestPermission()) {
@@ -309,6 +326,7 @@ class EmployeePushBridge {
       await _message?.cancel();
       await _opened?.cancel();
       _token = m.onTokenRefresh.listen((t) {
+        _providerToken = t;
         if (_valid(g)) _register(t, g);
       });
       _message = FirebaseMessaging.onMessage.listen((message) {
@@ -318,6 +336,7 @@ class EmployeePushBridge {
         if (_same(g)) _tap(msg);
       });
       final token = await m.getToken();
+      _providerToken = token;
       if (token != null && _valid(g)) await _register(token, g);
       if (!_valid(g)) return;
       if (!_consumedInitial) {
@@ -407,11 +426,77 @@ class EmployeePushBridge {
   }
 
   void dispose() {
+    if (_listeningTones) {
+      EmployeeNativeAlerts.instance.soundChannels.removeListener(_tonesChanged);
+      _listeningTones = false;
+    }
     _disposed = true;
     _active = false;
     _generation++;
     _token?.cancel();
     _message?.cancel();
     _opened?.cancel();
+  }
+}
+
+/// Keeps inbox taps as opaque lookup hints during the app lock. No bearer
+/// requests, private data fetch or session registration is performed here.
+/// FCM's Android OS notification still arrives when the process is stopped;
+/// while the login/lock screen is foreground, display its server-authorized
+/// title/body through the same private, configured native priority channel.
+class EmployeeLockedPushBridge {
+  StreamSubscription<RemoteMessage>? _opened, _message;
+  String? _session;
+  int _generation = 0;
+  Future<void> start(String session) async {
+    stop();
+    _session = session;
+    final g = _generation;
+    EmployeeNativeAlerts.instance.holdLockedSession(session);
+    if (!enableFirebasePush || !Platform.isAndroid) return;
+    try {
+      if (Firebase.apps.isEmpty) await Firebase.initializeApp();
+      if (!_valid(g, session)) return;
+      _opened = FirebaseMessaging.onMessageOpenedApp.listen((message) {
+        if (_valid(g, session)) _capture(message, session);
+      });
+      _message = FirebaseMessaging.onMessage.listen((message) async {
+        if (!_valid(g, session)) return;
+        final notification = message.notification;
+        final hint = EmployeeAlertHint.parse({
+          ...message.data,
+          'title': notification?.title,
+          'message': notification?.body,
+        });
+        // Only provider-created display messages for this bound installation
+        // may be surfaced; data-only hints remain non-display lookup data.
+        if (hint != null && notification != null && _valid(g, session)) {
+          await EmployeeNativeAlerts.instance.showLocked(session, hint);
+        }
+      });
+      final initial = await FirebaseMessaging.instance.getInitialMessage();
+      if (initial != null && _valid(g, session)) _capture(initial, session);
+    } catch (_) {}
+  }
+
+  bool _valid(int g, String session) => _generation == g && _session == session;
+
+  void _capture(RemoteMessage msg, String session) {
+    final hint = EmployeeAlertHint.parse(msg.data);
+    if (hint == null) return;
+    EmployeePushBridge.pendingTap = (
+      id: hint.id,
+      project: hint.project,
+      token: session,
+    );
+  }
+
+  void stop() {
+    _generation++;
+    _session = null;
+    unawaited(_opened?.cancel());
+    unawaited(_message?.cancel());
+    _opened = null;
+    _message = null;
   }
 }

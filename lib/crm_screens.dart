@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'employee_motion.dart';
 import 'live_employee_app.dart';
 import 'premium_design.dart';
+import 'employee_session_guard.dart';
 import 'employee_feedback.dart';
 import 'employee_glass.dart';
 import 'employee_scope.dart';
@@ -1290,9 +1291,11 @@ class _LeadActivityFormState extends State<LeadActivityForm> {
                   ? null
                   : () async {
                       try {
-                        final result = await FilePicker.pickFile(
-                          type: FileType.custom,
-                          allowedExtensions: ['pdf', 'jpg', 'jpeg', 'png'],
+                        final result = await EmployeeSystemDialogGuard.run(
+                          () => FilePicker.pickFile(
+                            type: FileType.custom,
+                            allowedExtensions: ['pdf', 'jpg', 'jpeg', 'png'],
+                          ),
                         );
                         if (result == null || !mounted) return;
                         final file = result;

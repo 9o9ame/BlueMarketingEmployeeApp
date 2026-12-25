@@ -20,6 +20,9 @@ void main() {
     expect(find.text('ERP'), findsOneWidget);
     await tester.pump(const Duration(milliseconds: 1400));
     await tester.pump();
+    expect(find.text('Login screen'), findsNothing);
+    await tester.pump(const Duration(milliseconds: 1900));
+    await tester.pump();
     expect(find.text('Login screen'), findsOneWidget);
     await tester.pumpWidget(app('Employee dashboard'));
     expect(find.text('Employee dashboard'), findsOneWidget);

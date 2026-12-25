@@ -14,8 +14,14 @@ import 'package:bluemarketing_employee/employee_attendance.dart';
 import 'package:bluemarketing_employee/crm_screens.dart';
 import 'package:bluemarketing_employee/employee_scope.dart';
 import 'package:bluemarketing_employee/live_employee_app.dart';
+import 'package:bluemarketing_employee/biometric_unlock.dart';
 import 'package:bluemarketing_employee/premium_design.dart';
 import 'package:bluemarketing_employee/remembered_accounts.dart';
+
+class ProfileTestBiometrics extends BiometricUnlock {
+  @override
+  Future<bool> verify() async => true;
+}
 
 const host = 'https://employee.example.test';
 const profile = {
@@ -89,11 +95,16 @@ void main() {
       'Changed',
       Uint8List.fromList([1, 2, 3]),
       'profile.png',
+      gender: 'female',
+      phoneNumber: '03001234567',
     );
     final upload = requests.single;
     expect(upload.url.path, '/api/v1/mobile/profile');
     expect(upload.headers['Authorization'], 'Bearer actor-token');
     expect(upload.body, contains('name="name"'));
+    expect(upload.body, contains('name="gender"'));
+    expect(upload.body, contains('name="phone_number"'));
+    expect(upload.body, contains('03001234567'));
     expect(upload.body, contains('name="avatar"; filename="profile.png"'));
     expect(upload.body, isNot(contains('employee_id')));
     final user = {
@@ -414,6 +425,11 @@ void main() {
         ...profile,
         'supervision': {},
         'role_names': ['employee'],
+        'user': {
+          ...objectOf(profile['user']),
+          'gender': 'male',
+          'phone_number': '03001234567',
+        },
       };
       final api = ApiClient(
         host,
@@ -429,6 +445,8 @@ void main() {
                 'id': 1,
                 'name': 'QA Updated Officer',
                 'email': email,
+                'gender': 'male',
+                'phone_number': '03001234567',
                 'avatar_url': null,
               },
             });
@@ -441,7 +459,14 @@ void main() {
           return ok([], meta: {'last_page': 1, 'unread_count': 0});
         }),
       );
-      await tester.pumpWidget(BlueMarketingLiveApp(apiClient: api));
+      await tester.pumpWidget(
+        BlueMarketingLiveApp(
+          apiClient: api,
+          biometricUnlock: ProfileTestBiometrics(),
+        ),
+      );
+      await tester.pumpAndSettle();
+      tester.widget<LoginScreen>(find.byType(LoginScreen)).onFingerprint!();
       await tester.pumpAndSettle();
       await tester.tap(find.byTooltip('Settings'));
       await tester.pumpAndSettle();
@@ -451,6 +476,9 @@ void main() {
         find.byType(TextFormField).first,
         'QA Updated Officer',
       );
+      expect(find.text('Gender'), findsOneWidget);
+      expect(find.text('Phone number'), findsOneWidget);
+      await tester.ensureVisible(find.text('Save changes'));
       await tester.tap(find.text('Save changes'));
       await tester.pumpAndSettle();
       await tester.tap(find.text('Confirm'));

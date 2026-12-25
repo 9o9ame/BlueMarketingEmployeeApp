@@ -97,7 +97,7 @@ class _EmployeeStartupGateState extends State<EmployeeStartupGate>
     with SingleTickerProviderStateMixin {
   late final AnimationController _timeline = AnimationController(
     vsync: this,
-    duration: const Duration(milliseconds: 1950),
+    duration: const Duration(milliseconds: 3900),
   )..addStatusListener(_status);
   bool _completed = false;
   bool _started = false;

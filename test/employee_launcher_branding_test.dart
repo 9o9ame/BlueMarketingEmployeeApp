@@ -15,7 +15,17 @@ http.Response brandingResponse(dynamic icon, {bool status = true}) =>
         'data': {'launcher_icon': icon},
       }),
       200,
+      headers: {'content-type': 'application/json'},
     );
+
+class _CountingBranding extends EmployeeLauncherBranding {
+  _CountingBranding() : super('https://staging.example.com', supported: true);
+  int calls = 0;
+  @override
+  Future<void> refresh() async {
+    calls++;
+  }
+}
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -24,15 +34,20 @@ void main() {
   final applied = <String>[];
   setUp(() {
     applied.clear();
+    messenger.setMockMethodCallHandler(
+      employeeMediaChannel,
+      (call) async => <String, dynamic>{},
+    );
     messenger.setMockMethodCallHandler(employeeLauncherChannel, (call) async {
       expectSync(call.method, 'applyLauncherIcon');
       applied.add(call.arguments as String);
       return true;
     });
   });
-  tearDown(
-    () => messenger.setMockMethodCallHandler(employeeLauncherChannel, null),
-  );
+  tearDown(() {
+    messenger.setMockMethodCallHandler(employeeLauncherChannel, null);
+    messenger.setMockMethodCallHandler(employeeMediaChannel, null);
+  });
 
   test(
     'public endpoint requests have no login token; all four choices work',
@@ -95,6 +110,7 @@ void main() {
       requests++;
       return brandingResponse('erp_dashboard');
     }
+
     final unsupported = EmployeeLauncherBranding(
       'https://staging.example.com',
       supported: false,
@@ -148,15 +164,7 @@ void main() {
   testWidgets(
     'refreshes even on signed-out screen, pauses polling and resumes',
     (tester) async {
-      var calls = 0;
-      final service = EmployeeLauncherBranding(
-        'https://staging.example.com',
-        supported: true,
-        client: MockClient((_) async {
-          calls++;
-          return brandingResponse('erp_dashboard');
-        }),
-      );
+      final service = _CountingBranding();
       await tester.pumpWidget(
         EmployeeLauncherBrandingScope(
           branding: service,
@@ -166,16 +174,26 @@ void main() {
       );
       await tester.pumpAndSettle();
       expect(find.text('Signed out'), findsOneWidget);
-      expect(calls, 1);
+      expect(service.calls, 1);
+      for (var i = 0; i < 6; i++) {
+        await tester.pump();
+      }
       await tester.pump(const Duration(seconds: 10));
       await tester.pumpAndSettle();
-      expect(calls, 2);
+      for (var i = 0; i < 6; i++) {
+        await tester.pump();
+      }
+      expect(service.calls, 2);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
       tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
       await tester.pump(const Duration(seconds: 20));
-      expect(calls, 2);
+      expect(service.calls, 2);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
       tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
       await tester.pumpAndSettle();
-      expect(calls, 3);
+      expect(service.calls, 3);
       await tester.pumpWidget(const SizedBox());
       await tester.pumpAndSettle();
     },

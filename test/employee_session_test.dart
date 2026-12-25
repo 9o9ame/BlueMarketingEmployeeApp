@@ -13,10 +13,11 @@ import 'package:bluemarketing_employee/remembered_accounts.dart';
 
 class TestBiometrics extends BiometricUnlock {
   int requests = 0;
+  bool allowed = true;
   @override
   Future<bool> verify() async {
     requests++;
-    return true;
+    return allowed;
   }
 }
 
@@ -41,42 +42,56 @@ void main() {
   final storage = const FlutterSecureStorage();
   setUp(() => FlutterSecureStorage.setMockInitialValues({}));
 
-  testWidgets('closed and reopened keeps bearer without biometric or logout', (
-    tester,
-  ) async {
-    FlutterSecureStorage.setMockInitialValues({
-      tokenKey: 'existing-token',
-      tokenHostKey: host,
-      biometricFlagKey: '1',
-      rememberedEmailKey: email,
-      RememberedAccounts.credentialKey(email): 'fixture-secret',
-    });
-    final biometrics = TestBiometrics();
-    final requests = <String>[];
-    ApiClient client() => ApiClient(
-      host,
-      httpClient: MockClient((request) async {
-        requests.add(request.url.path);
-        expectSync(request.headers['Authorization'], 'Bearer existing-token');
-        return success();
-      }),
-    );
-    await tester.pumpWidget(
-      BlueMarketingLiveApp(apiClient: client(), biometricUnlock: biometrics),
-    );
+  Future<void> unlock(WidgetTester tester) async {
+    final login = tester.widget<LoginScreen>(find.byType(LoginScreen));
+    expect(login.locked, true);
+    login.onFingerprint!();
     await tester.pumpAndSettle();
-    expect(find.byType(ProjectSelectionScreen), findsOneWidget);
-    await tester.pumpWidget(const SizedBox());
-    await tester.pumpAndSettle();
-    expect(await storage.read(key: tokenKey), 'existing-token');
-    await tester.pumpWidget(
-      BlueMarketingLiveApp(apiClient: client(), biometricUnlock: biometrics),
-    );
-    await tester.pumpAndSettle();
-    expect(find.byType(ProjectSelectionScreen), findsOneWidget);
-    expect(biometrics.requests, 0);
-    expect(requests, List.filled(2, '/api/v1/mobile/auth/me'));
-  });
+  }
+
+  testWidgets(
+    'close and reopen requires biometric unlock and retains push bearer',
+    (tester) async {
+      FlutterSecureStorage.setMockInitialValues({
+        tokenKey: 'existing-token',
+        tokenHostKey: host,
+        biometricFlagKey: '1',
+        rememberedEmailKey: email,
+        RememberedAccounts.credentialKey(email): 'fixture-secret',
+      });
+      final biometrics = TestBiometrics();
+      final requests = <String>[];
+      ApiClient client() => ApiClient(
+        host,
+        httpClient: MockClient((request) async {
+          requests.add(request.url.path);
+          expectSync(request.headers['Authorization'], 'Bearer existing-token');
+          return success();
+        }),
+      );
+      await tester.pumpWidget(
+        BlueMarketingLiveApp(apiClient: client(), biometricUnlock: biometrics),
+      );
+      await tester.pumpAndSettle();
+      expect(find.byType(LoginScreen), findsOneWidget);
+      expect(requests, isEmpty);
+      await unlock(tester);
+      expect(find.byType(ProjectSelectionScreen), findsOneWidget);
+      await tester.pumpWidget(const SizedBox());
+      await tester.pumpAndSettle();
+      expect(await storage.read(key: tokenKey), 'existing-token');
+      await tester.pumpWidget(
+        BlueMarketingLiveApp(apiClient: client(), biometricUnlock: biometrics),
+      );
+      await tester.pumpAndSettle();
+      expect(find.byType(LoginScreen), findsOneWidget);
+      expect(requests.length, 1);
+      await unlock(tester);
+      expect(find.byType(ProjectSelectionScreen), findsOneWidget);
+      expect(biometrics.requests, 2);
+      expect(requests, List.filled(2, '/api/v1/mobile/auth/me'));
+    },
+  );
 
   testWidgets('manual logout revokes bearer and requires explicit fingerprint', (
     tester,
@@ -115,6 +130,7 @@ void main() {
       BlueMarketingLiveApp(apiClient: client(), biometricUnlock: biometrics),
     );
     await tester.pumpAndSettle();
+    await unlock(tester);
     await tester.tap(find.byTooltip('Logout'));
     await tester.pumpAndSettle();
     expect(find.byType(LoginScreen), findsOneWidget);
@@ -124,7 +140,7 @@ void main() {
       await storage.read(key: RememberedAccounts.credentialKey(email)),
       'fixture-secret',
     );
-    expect(biometrics.requests, 0);
+    expect(biometrics.requests, 1);
     await tester.pumpWidget(const SizedBox());
     await tester.pumpAndSettle();
     await tester.pumpWidget(
@@ -133,7 +149,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.byType(LoginScreen), findsOneWidget);
     expect(requests, ['me', 'logout']);
-    expect(biometrics.requests, 0);
+    expect(biometrics.requests, 1);
     final login = tester.widget<LoginScreen>(find.byType(LoginScreen));
     expect(login.showFingerprint, true);
     login.onFingerprint!();
@@ -145,7 +161,7 @@ void main() {
       reason:
           'requests=$requests; biometric requests=${biometrics.requests}; error=${loginAfter is LoginScreen ? loginAfter.error : null}',
     );
-    expect(biometrics.requests, 1);
+    expect(biometrics.requests, 2);
     expect(await storage.read(key: tokenKey), 'fresh-token');
     expect(requests, ['me', 'logout', 'login']);
   });
@@ -169,56 +185,171 @@ void main() {
     expect(biometrics.requests, 0);
   });
 
-  testWidgets('invalid bearer clears session without silently relogging', (
-    tester,
-  ) async {
-    FlutterSecureStorage.setMockInitialValues({
-      tokenKey: 'expired-token',
-      tokenHostKey: host,
-      biometricFlagKey: '1',
-      rememberedEmailKey: email,
-      RememberedAccounts.credentialKey(email): 'fixture-secret',
-    });
-    final biometrics = TestBiometrics();
-    final client = ApiClient(
-      host,
-      httpClient: MockClient((request) async {
-        expectSync(request.url.path, endsWith('/auth/me'));
-        return expired();
-      }),
-    );
-    await tester.pumpWidget(
-      BlueMarketingLiveApp(apiClient: client, biometricUnlock: biometrics),
-    );
-    await tester.pumpAndSettle();
-    expect(find.byType(LoginScreen), findsOneWidget);
-    expect(await storage.read(key: tokenKey), isNull);
-    expect(biometrics.requests, 0);
-  });
+  testWidgets(
+    'invalid locked bearer clears session only after explicit unlock',
+    (tester) async {
+      FlutterSecureStorage.setMockInitialValues({
+        tokenKey: 'expired-token',
+        tokenHostKey: host,
+        biometricFlagKey: '1',
+        rememberedEmailKey: email,
+        RememberedAccounts.credentialKey(email): 'fixture-secret',
+      });
+      final biometrics = TestBiometrics();
+      final client = ApiClient(
+        host,
+        httpClient: MockClient((request) async {
+          expectSync(
+            request.url.path,
+            anyOf(endsWith('/auth/me'), endsWith('/auth/login')),
+          );
+          return expired();
+        }),
+      );
+      await tester.pumpWidget(
+        BlueMarketingLiveApp(apiClient: client, biometricUnlock: biometrics),
+      );
+      await tester.pumpAndSettle();
+      expect(find.byType(LoginScreen), findsOneWidget);
+      expect(await storage.read(key: tokenKey), 'expired-token');
+      expect(biometrics.requests, 0);
+      await unlock(tester);
+      expect(find.byType(LoginScreen), findsOneWidget);
+      expect(await storage.read(key: tokenKey), isNull);
+      expect(biometrics.requests, 1);
+    },
+  );
 
-  testWidgets('network outage preserves token and retry restores session', (
-    tester,
-  ) async {
-    FlutterSecureStorage.setMockInitialValues({
-      tokenKey: 'valid-token',
-      tokenHostKey: host,
-    });
-    int attempts = 0;
-    final client = ApiClient(
-      host,
-      httpClient: MockClient((request) async {
-        if (++attempts == 1) throw http.ClientException('Offline');
-        return success();
-      }),
-    );
-    await tester.pumpWidget(BlueMarketingLiveApp(apiClient: client));
-    await tester.pumpAndSettle();
-    expect(find.text('Retry connection'), findsOneWidget);
-    expect(await storage.read(key: tokenKey), 'valid-token');
-    await tester.tap(find.text('Retry connection'));
-    await tester.pumpAndSettle();
-    expect(find.byType(ProjectSelectionScreen), findsOneWidget);
-  });
+  testWidgets(
+    'failed fingerprint or offline unlock preserves lock and never revokes push',
+    (tester) async {
+      FlutterSecureStorage.setMockInitialValues({
+        tokenKey: 'valid-token',
+        tokenHostKey: host,
+        biometricFlagKey: '1',
+        rememberedEmailKey: email,
+        RememberedAccounts.credentialKey(email): 'fixture-secret',
+      });
+      final biometrics = TestBiometrics()..allowed = false;
+      int attempts = 0;
+      final client = ApiClient(
+        host,
+        httpClient: MockClient((request) async {
+          expectSync(request.url.path, endsWith('/auth/me'));
+          if (++attempts == 1) throw http.ClientException('Offline');
+          return success();
+        }),
+      );
+      await tester.pumpWidget(
+        BlueMarketingLiveApp(apiClient: client, biometricUnlock: biometrics),
+      );
+      await tester.pumpAndSettle();
+      await unlock(tester);
+      expect(attempts, 0);
+      expect(find.byType(LoginScreen), findsOneWidget);
+      biometrics.allowed = true;
+      await unlock(tester);
+      expect(find.byType(LoginScreen), findsOneWidget);
+      expect(await storage.read(key: tokenKey), 'valid-token');
+      await unlock(tester);
+      expect(
+        find.byType(ProjectSelectionScreen),
+        findsOneWidget,
+        reason:
+            'attempts=$attempts error=${find.byType(LoginScreen).evaluate().firstOrNull?.widget is LoginScreen ? tester.widget<LoginScreen>(find.byType(LoginScreen)).error : null}',
+      );
+      expect(attempts, 2);
+    },
+  );
+
+  testWidgets(
+    'background auto-lock and manual Lock app keep bearer, require fresh authenticate',
+    (tester) async {
+      FlutterSecureStorage.setMockInitialValues({
+        tokenKey: 'valid-token',
+        tokenHostKey: host,
+        rememberedEmailKey: email,
+        biometricFlagKey: '1',
+        RememberedAccounts.credentialKey(email): 'fixture-secret',
+      });
+      final requests = <String>[];
+      final client = ApiClient(
+        host,
+        httpClient: MockClient((request) async {
+          requests.add(request.url.path);
+          return success();
+        }),
+      );
+      final biometrics = TestBiometrics();
+      await tester.pumpWidget(
+        BlueMarketingLiveApp(apiClient: client, biometricUnlock: biometrics),
+      );
+      await tester.pumpAndSettle();
+      await unlock(tester);
+      expect(find.byType(ProjectSelectionScreen), findsOneWidget);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+      await tester.pump();
+      expect(client.token, isNull);
+      expect(await storage.read(key: tokenKey), 'valid-token');
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      await tester.pumpAndSettle();
+      expect(find.byType(LoginScreen), findsOneWidget);
+      expect(find.byType(ProjectSelectionScreen), findsNothing);
+      await unlock(tester);
+      await tester.tap(find.byTooltip('Lock app'));
+      await tester.pumpAndSettle();
+      expect(find.byType(LoginScreen), findsOneWidget);
+      expect(client.token, isNull);
+      expect(requests.every((p) => p.endsWith('/auth/me')), isTrue);
+      expect(requests.length, 2);
+    },
+  );
+
+  testWidgets(
+    'password unlock is verified on server before replacing previous locked session',
+    (tester) async {
+      FlutterSecureStorage.setMockInitialValues({
+        tokenKey: 'locked-token',
+        tokenHostKey: host,
+        rememberedEmailKey: email,
+      });
+      final requests = <http.Request>[];
+      final client = ApiClient(
+        host,
+        httpClient: MockClient((request) async {
+          requests.add(request);
+          if (request.url.path.endsWith('/auth/login')) {
+            expect(request.headers['Authorization'], isNull);
+            expect(jsonDecode(request.body), {
+              'email': email,
+              'password': 'real-pass',
+            });
+            return success({...profile, 'token': 'new-token'});
+          }
+          expect(request.url.path, endsWith('/auth/logout'));
+          expect(request.headers['Authorization'], 'Bearer locked-token');
+          return success({});
+        }),
+      );
+      await tester.pumpWidget(BlueMarketingLiveApp(apiClient: client));
+      await tester.pumpAndSettle();
+      final login = tester.widget<LoginScreen>(find.byType(LoginScreen));
+      expect(login.locked, true);
+      expect(login.showFingerprint, false);
+      await login.onLogin(email, 'real-pass');
+      await tester.pumpAndSettle();
+      expect(find.byType(ProjectSelectionScreen), findsOneWidget);
+      expect(await storage.read(key: tokenKey), 'new-token');
+      expect(requests.map((r) => r.url.path.split('/').last), [
+        'login',
+        'logout',
+      ]);
+    },
+  );
 
   test(
     'registration queued during logout cannot rebind a revoked token',
